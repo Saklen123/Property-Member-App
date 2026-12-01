@@ -3,9 +3,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:jinanam_property_member/features/auth/bloc/login_cubit.dart';
 import 'package:jinanam_property_member/features/auth/data/auth_repository.dart';
 import 'package:jinanam_property_member/features/auth/presentation/widgets/custom_text_field.dart';
+import 'package:jinanam_property_member/features/auth/presentation/pages/select_profile_page.dart';
+import 'package:jinanam_property_member/routes/app_routes.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_strings.dart';
-import '../../../../routes/app_routes.dart';
 import '../../auth/bloc/login_state.dart';
 
 class LoginPage extends StatelessWidget {
@@ -33,7 +34,6 @@ class _LoginViewState extends State<_LoginView> {
   final _passwordController = TextEditingController();
 
   bool _obscurePassword = true;
-  bool _rememberMe = false;
 
   @override
   void dispose() {
@@ -44,7 +44,11 @@ class _LoginViewState extends State<_LoginView> {
 
   void _submit() {
     FocusScope.of(context).unfocus();
-    Navigator.pushReplacementNamed(context, AppRoutes.chooseHome);
+    if (!_formKey.currentState!.validate()) return;
+    context.read<LoginCubit>().login(
+          email: _emailController.text,
+          password: _passwordController.text,
+        );
   }
 
   @override
@@ -53,8 +57,12 @@ class _LoginViewState extends State<_LoginView> {
       backgroundColor: AppColors.background,
       body: BlocConsumer<LoginCubit, LoginState>(
         listener: (context, state) {
-          if (state is LoginSuccess) {
-            Navigator.pushReplacementNamed(context, AppRoutes.dashboard);
+          if (state is LoginProfilesReady) {
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => SelectProfilePage(challenge: state.challenge),
+              ),
+            );
           } else if (state is LoginFailure) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
@@ -170,6 +178,15 @@ class _LoginViewState extends State<_LoginView> {
                               hint: AppStrings.emailHint,
                               icon: Icons.person_outline_rounded,
                               keyboardType: TextInputType.emailAddress,
+                              validator: (value) {
+                                final email = value?.trim() ?? '';
+                                if (email.isEmpty) return 'Enter your email.';
+                                if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+                                    .hasMatch(email)) {
+                                  return 'Enter a valid email address.';
+                                }
+                                return null;
+                              },
                             ),
                             const SizedBox(height: 18),
                             CustomTextField(
@@ -178,6 +195,15 @@ class _LoginViewState extends State<_LoginView> {
                               hint: AppStrings.passwordHint,
                               icon: Icons.lock_outline_rounded,
                               obscureText: _obscurePassword,
+                              validator: (value) {
+                                if (value == null || value.isEmpty) {
+                                  return 'Enter your password.';
+                                }
+                                if (value.length < 8) {
+                                  return 'Password must be at least 8 characters.';
+                                }
+                                return null;
+                              },
                               suffixIcon: IconButton(
                                 splashRadius: 20,
                                 icon: Icon(
@@ -190,60 +216,6 @@ class _LoginViewState extends State<_LoginView> {
                                 onPressed: () => setState(
                                     () => _obscurePassword = !_obscurePassword),
                               ),
-                            ),
-                            const SizedBox(height: 14),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Row(
-                                  children: [
-                                    SizedBox(
-                                      height: 22,
-                                      width: 22,
-                                      child: Checkbox(
-                                        value: _rememberMe,
-                                        activeColor: AppColors.primary,
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(6),
-                                        ),
-                                        side: const BorderSide(
-                                          color: Color(0xFFCBD5E1),
-                                          width: 1.4,
-                                        ),
-                                        onChanged: (v) => setState(
-                                            () => _rememberMe = v ?? false),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    const Text(
-                                      AppStrings.rememberMe,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        color: AppColors.black,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                TextButton(
-                                  onPressed: () {},
-                                  style: TextButton.styleFrom(
-                                    padding: EdgeInsets.zero,
-                                    minimumSize: const Size(0, 0),
-                                    tapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
-                                  ),
-                                  child: const Text(
-                                    AppStrings.forgotPassword,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      color: AppColors.primary,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                              ],
                             ),
                             const SizedBox(height: 24),
                             SizedBox(
@@ -274,8 +246,10 @@ class _LoginViewState extends State<_LoginView> {
                                   ),
                                   child: Container(
                                     alignment: Alignment.center,
-                                    child: const Text(
-                                      AppStrings.loginButton,
+                                    child: Text(
+                                      isLoading
+                                          ? 'Signing in…'
+                                          : AppStrings.loginButton,
                                       style: TextStyle(
                                         fontSize: 16,
                                         fontWeight: FontWeight.w600,
@@ -337,6 +311,32 @@ class _LoginViewState extends State<_LoginView> {
                             style: TextStyle(
                               fontSize: 12,
                               color: AppColors.grey,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Text(
+                            "Don't have an account?",
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: AppColors.grey,
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: isLoading
+                                ? null
+                                : () => Navigator.of(context)
+                                    .pushNamed(AppRoutes.signup),
+                            child: const Text(
+                              'Sign up',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primary,
+                              ),
                             ),
                           ),
                         ],

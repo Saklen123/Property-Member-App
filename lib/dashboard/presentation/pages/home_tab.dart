@@ -2,6 +2,15 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:jinanam_property_member/core/state/selected_flat.dart';
 import 'package:jinanam_property_member/dashboard/presentation/pages/widgets/section_header.dart';
+import 'package:jinanam_property_member/features/announcements/presentation/pages/resident_announcement_detail_page.dart';
+import 'package:jinanam_property_member/features/announcements/presentation/pages/resident_announcements_page.dart';
+import 'package:jinanam_property_member/features/announcements/presentation/widgets/home_announcements_section.dart';
+import 'package:jinanam_property_member/dashboard/presentation/pages/construction_updates_page.dart';
+import 'package:jinanam_property_member/features/home_selection/presentation/pages/resident_unit_switcher_page.dart';
+import 'package:jinanam_property_member/features/offers/presentation/widgets/home_offers_section.dart';
+import 'package:jinanam_property_member/features/staff_manager/data/staff_manager_repository.dart';
+import 'package:jinanam_property_member/features/visitors/data/visitors_models.dart';
+import 'package:jinanam_property_member/features/visitors/data/visitors_repository.dart';
 import '../../../../core/constants/app_colors.dart';
 
 class HomeTab extends StatefulWidget {
@@ -13,8 +22,17 @@ class HomeTab extends StatefulWidget {
 
 class _HomeTabState extends State<HomeTab> {
   final PageController _pageController = PageController();
+  final VisitorsRepository _visitorsRepository = VisitorsRepository();
+  final StaffManagerRepository _staffManagerRepository =
+      StaffManagerRepository();
   int _currentAd = 0;
   Timer? _adTimer;
+  ResidentVisitorSummary? _visitorSummary;
+  String? _visitorSummaryError;
+  bool _isLoadingVisitorSummary = true;
+  List<ResidentStaffMember>? _residentStaff;
+  String? _staffSummaryError;
+  bool _isLoadingStaffSummary = true;
 
   final List<String> _ads = const [
     'assets/ad.webp',
@@ -26,6 +44,8 @@ class _HomeTabState extends State<HomeTab> {
   void initState() {
     super.initState();
     _startAutoScroll();
+    _loadVisitorSummary();
+    _loadStaffSummary();
   }
 
   void _startAutoScroll() {
@@ -41,11 +61,264 @@ class _HomeTabState extends State<HomeTab> {
     });
   }
 
+  void _openAnnouncements() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => const ResidentAnnouncementsPage(),
+      ),
+    );
+  }
+
+  void _openAnnouncement(String id) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ResidentAnnouncementDetailPage(id: id),
+      ),
+    );
+  }
+
+  void _openConstructionUpdates() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => const ConstructionUpdatesPage(),
+      ),
+    );
+  }
+
+  void _openUnitSwitcher() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => const ResidentUnitSwitcherPage(),
+      ),
+    );
+  }
+
   @override
   void dispose() {
     _adTimer?.cancel();
     _pageController.dispose();
+    _visitorsRepository.close();
+    _staffManagerRepository.close();
     super.dispose();
+  }
+
+  Future<void> _loadVisitorSummary() async {
+    setState(() {
+      _isLoadingVisitorSummary = true;
+      _visitorSummaryError = null;
+    });
+    try {
+      final data = await _visitorsRepository.loadVisitors();
+      if (!mounted) return;
+      setState(() {
+        _visitorSummary = data.summary;
+        _isLoadingVisitorSummary = false;
+      });
+    } on VisitorsException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _visitorSummaryError = error.message;
+        _isLoadingVisitorSummary = false;
+      });
+    }
+  }
+
+  Future<void> _loadStaffSummary() async {
+    setState(() {
+      _isLoadingStaffSummary = true;
+      _staffSummaryError = null;
+    });
+    try {
+      final staff = await _staffManagerRepository.loadMyStaff();
+      if (!mounted) return;
+      setState(() {
+        _residentStaff = staff
+            .where((member) => member.category == 'RESIDENT_STAFF')
+            .toList(growable: false);
+        _isLoadingStaffSummary = false;
+      });
+    } on StaffManagerException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _staffSummaryError = error.message;
+        _isLoadingStaffSummary = false;
+      });
+    }
+  }
+
+  Widget _buildVisitorOverview() {
+    if (_isLoadingVisitorSummary) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 20),
+        child: SizedBox(
+          height: 72,
+          child: Center(
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      );
+    }
+
+    final error = _visitorSummaryError;
+    if (error != null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Could not load visitor overview: $error',
+                style: const TextStyle(
+                  color: AppColors.error,
+                  fontSize: 12,
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: _loadVisitorSummary,
+              child: const Text('Retry'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final summary = _visitorSummary;
+    if (summary == null) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 20),
+        child: Text(
+          'Visitor overview is unavailable.',
+          style: TextStyle(color: AppColors.grey, fontSize: 12),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Row(
+        children: [
+          Expanded(
+            child: _CompactStat(
+              label: 'Total Visitors',
+              value: '${summary.total}',
+              icon: Icons.people_outline_rounded,
+              color: AppColors.iconBlue,
+              bg: AppColors.blueTint,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _CompactStat(
+              label: 'Current In',
+              value: '${summary.currentIn}',
+              icon: Icons.login_rounded,
+              color: AppColors.iconGreen,
+              bg: AppColors.greenTint,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _CompactStat(
+              label: 'Current Out',
+              value: '${summary.currentOut}',
+              icon: Icons.logout_rounded,
+              color: AppColors.iconSlate,
+              bg: AppColors.slateTint,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStaffOverview() {
+    if (_isLoadingStaffSummary) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 20),
+        child: SizedBox(
+          height: 72,
+          child: Center(
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      );
+    }
+
+    final error = _staffSummaryError;
+    if (error != null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Could not load staff overview: $error',
+                style: const TextStyle(
+                  color: AppColors.error,
+                  fontSize: 12,
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: _loadStaffSummary,
+              child: const Text('Retry'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final staff = _residentStaff;
+    if (staff == null) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 20),
+        child: Text(
+          'Staff overview is unavailable.',
+          style: TextStyle(color: AppColors.grey, fontSize: 12),
+        ),
+      );
+    }
+    final activeCount =
+        staff.where((member) => member.status == 'ACTIVE').length;
+    final inactiveCount = staff.length - activeCount;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Row(
+        children: [
+          Expanded(
+            child: _CompactStat(
+              label: 'Total Staff',
+              value: '${staff.length}',
+              icon: Icons.groups_2_outlined,
+              color: AppColors.iconBlue,
+              bg: AppColors.blueTint,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _CompactStat(
+              label: 'Active',
+              value: '$activeCount',
+              icon: Icons.check_circle_outline_rounded,
+              color: AppColors.iconGreen,
+              bg: AppColors.greenTint,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _CompactStat(
+              label: 'Inactive',
+              value: '$inactiveCount',
+              icon: Icons.pause_circle_outline_rounded,
+              color: AppColors.iconSlate,
+              bg: AppColors.slateTint,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -62,42 +335,59 @@ class _HomeTabState extends State<HomeTab> {
         centerTitle: false,
         titleSpacing: 20,
         toolbarHeight: 68,
-        title: ValueListenableBuilder<String>(
-          valueListenable: SelectedFlat.flat,
-          builder: (context, flat, _) {
-            return ValueListenableBuilder<String>(
-              valueListenable: SelectedFlat.tower,
-              builder: (context, tower, __) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Text(
-                      'Hi, Resident',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                        letterSpacing: 0.2,
-                        height: 1.2,
+        title: InkWell(
+          onTap: _openUnitSwitcher,
+          borderRadius: BorderRadius.circular(8),
+          child: ValueListenableBuilder<String>(
+            valueListenable: SelectedFlat.flat,
+            builder: (context, flat, _) {
+              return ValueListenableBuilder<String>(
+                valueListenable: SelectedFlat.tower,
+                builder: (context, tower, __) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Text(
+                        'Hi, Resident',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                          letterSpacing: 0.2,
+                          height: 1.2,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '$tower • Flat $flat',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: Colors.white70,
-                        letterSpacing: 0.1,
-                        height: 1.2,
+                      const SizedBox(height: 2),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              '$tower • Unit $flat',
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: Colors.white70,
+                                letterSpacing: 0.1,
+                                height: 1.2,
+                              ),
+                            ),
+                          ),
+                          const Icon(
+                            Icons.expand_more_rounded,
+                            color: Colors.white70,
+                            size: 17,
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
-                );
-              },
-            );
-          },
+                    ],
+                  );
+                },
+              );
+            },
+          ),
         ),
         actions: [
           // ---------- Notifications ----------
@@ -217,26 +507,33 @@ class _HomeTabState extends State<HomeTab> {
                 mainAxisSpacing: 10,
                 crossAxisSpacing: 10,
                 childAspectRatio: 2.6,
-                children: const [
+                children: [
                   _QuickAction(
+                    label: 'Construction Updates',
+                    icon: Icons.construction_rounded,
+                    color: AppColors.primary,
+                    bg: AppColors.primaryTint,
+                    onTap: _openConstructionUpdates,
+                  ),
+                  const _QuickAction(
                     label: 'Raise Complaint',
                     icon: Icons.report_problem_outlined,
                     color: AppColors.iconRed,
                     bg: AppColors.redTint,
                   ),
-                  _QuickAction(
+                  const _QuickAction(
                     label: 'Book Amenity',
                     icon: Icons.event_available_outlined,
                     color: AppColors.primary,
                     bg: AppColors.primaryTint,
                   ),
-                  _QuickAction(
+                  const _QuickAction(
                     label: 'Invite Visitor',
                     icon: Icons.person_add_alt_1_outlined,
                     color: AppColors.iconPurple,
                     bg: AppColors.purpleTint,
                   ),
-                  _QuickAction(
+                  const _QuickAction(
                     label: 'Emergency',
                     icon: Icons.phone_in_talk_outlined,
                     color: AppColors.iconAmber,
@@ -248,7 +545,7 @@ class _HomeTabState extends State<HomeTab> {
 
             // ================= OVERVIEW =================
             const SectionHeader(title: 'Overview'),
-            Padding(
+            const Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Row(
                 children: const [
@@ -284,6 +581,11 @@ class _HomeTabState extends State<HomeTab> {
                 ],
               ),
             ),
+            SizedBox(height: 10),
+
+            _buildVisitorOverview(),
+            const SizedBox(height: 10),
+            _buildStaffOverview(),
 
             // ================= MAINTENANCE =================
             const SectionHeader(title: 'Maintenance'),
@@ -365,30 +667,13 @@ class _HomeTabState extends State<HomeTab> {
             ),
 
             // ================= ANNOUNCEMENTS =================
-            const SectionHeader(title: 'Announcements', actionText: 'See all'),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-              child: Column(
-                children: const [
-                  _CompactAnnouncement(
-                    title: 'Water tank cleaning',
-                    desc: 'Scheduled on 20 Nov, 10 AM – 2 PM.',
-                    time: '2h ago',
-                    icon: Icons.water_drop_outlined,
-                    color: AppColors.iconBlue,
-                    bg: AppColors.blueTint,
-                  ),
-                  SizedBox(height: 10),
-                  _CompactAnnouncement(
-                    title: 'Diwali celebration',
-                    desc: 'Join us in the clubhouse at 7 PM.',
-                    time: '1d ago',
-                    icon: Icons.celebration_outlined,
-                    color: AppColors.iconAmber,
-                    bg: AppColors.amberTint,
-                  ),
-                ],
-              ),
+            SectionHeader(
+              title: 'Announcements',
+              actionText: 'See all',
+              onAction: _openAnnouncements,
+            ),
+            HomeAnnouncementsSection(
+              onOpenAnnouncement: _openAnnouncement,
             ),
           ],
         ),
@@ -466,110 +751,25 @@ class _CompactStat extends StatelessWidget {
   }
 }
 
-class _CompactAnnouncement extends StatelessWidget {
-  final String title;
-  final String desc;
-  final String time;
-  final IconData icon;
-  final Color color;
-  final Color bg;
-
-  const _CompactAnnouncement({
-    required this.title,
-    required this.desc,
-    required this.time,
-    required this.icon,
-    required this.color,
-    required this.bg,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            height: 38,
-            width: 38,
-            decoration: BoxDecoration(
-              color: bg,
-              borderRadius: BorderRadius.circular(11),
-            ),
-            child: Icon(icon, color: color, size: 19),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        title,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.black,
-                        ),
-                      ),
-                    ),
-                    Text(
-                      time,
-                      style: const TextStyle(
-                        fontSize: 10.5,
-                        color: AppColors.grey,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  desc,
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: AppColors.grey,
-                    height: 1.3,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _QuickAction extends StatelessWidget {
   final String label;
   final IconData icon;
   final Color color;
   final Color bg;
+  final VoidCallback? onTap;
 
   const _QuickAction({
     required this.label,
     required this.icon,
     required this.color,
     required this.bg,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      onTap: () {},
+      onTap: onTap,
       borderRadius: BorderRadius.circular(14),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),

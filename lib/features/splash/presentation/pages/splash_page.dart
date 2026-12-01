@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../../../features/auth/data/auth_models.dart';
+import '../../../../features/auth/data/auth_session_store.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../routes/app_routes.dart';
 
@@ -49,10 +51,31 @@ class _SplashPageState extends State<SplashPage>
 
     _controller.forward();
 
-    Future.delayed(const Duration(milliseconds: 2600), () {
+    _routeAfterSplash();
+  }
+
+  Future<void> _routeAfterSplash() async {
+    await Future.delayed(const Duration(milliseconds: 2600));
+    if (!mounted) return;
+
+    try {
+      final session = await SecureAuthSessionStore().read();
       if (!mounted) return;
+      final route = switch (session?.profile.family) {
+        AuthRoleFamily.resident => AppRoutes.dashboard,
+        AuthRoleFamily.admin => AppRoutes.adminPending,
+        AuthRoleFamily.enquiry => AppRoutes.enquiryDashboard,
+        _ => AppRoutes.login,
+      };
+      Navigator.pushReplacementNamed(context, route);
+    } on AuthException catch (error) {
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
       Navigator.pushReplacementNamed(context, AppRoutes.login);
-    });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        messenger.showSnackBar(SnackBar(content: Text(error.message)));
+      });
+    }
   }
 
   @override

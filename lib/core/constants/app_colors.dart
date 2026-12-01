@@ -22,6 +22,10 @@ class AppColors {
   static const Color grey = Color(0xFF64748B);
   static const Color lightGrey = Color(0xFFE2E8F0);
 
+  static const Color authBrand = primary;
+  static const Color authBrandDark = primaryDark;
+  static const Color authBrandLight = primaryTint;
+
   // ===== Status =====
   static const Color error = Color(0xFFDC2626);
   static const Color success = Color(0xFF16A34A);

@@ -1,7 +1,20 @@
 import 'package:flutter/material.dart';
-import 'package:jinanam_property_member/features/home_selection/presentation/pages/choose_home_page.dart';
+import 'package:jinanam_property_member/features/auth/data/auth_models.dart';
+import 'package:jinanam_property_member/features/auth/data/auth_session_store.dart';
+import 'package:jinanam_property_member/features/home_selection/presentation/pages/resident_unit_switcher_page.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/state/selected_flat.dart';
+import '../../../../features/announcements/presentation/pages/resident_announcements_page.dart';
+import '../../../../features/community_rules/presentation/pages/resident_community_rules_page.dart';
+import '../../../../features/community_forms/presentation/pages/resident_community_forms_page.dart';
+import '../../../../features/file_manager/presentation/pages/resident_file_manager_page.dart';
+import '../../../../features/amenity_event/presentation/pages/resident_amenity_event_page.dart';
+import '../../../../features/helpdesk/presentation/pages/my_helpdesk_requests_page.dart';
+import '../../../../features/parking/presentation/pages/resident_parking_page.dart';
+import '../../../../features/pets/presentation/pages/manage_pets_page.dart';
+import '../../../../features/staff_manager/presentation/pages/resident_staff_manager_page.dart';
+import '../../../../features/unit_details/presentation/pages/resident_unit_details_page.dart';
+import '../../../../features/visitors/presentation/pages/resident_visitors_page.dart';
 import '../../../../routes/app_routes.dart';
 
 import 'account_deletion_page.dart';
@@ -10,11 +23,110 @@ import 'construction_updates_page.dart';
 class MoreTab extends StatelessWidget {
   const MoreTab({super.key});
 
-  void _openSwitchFlat(BuildContext context) {
+  void _openUnitSwitcher(BuildContext context) {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => const ChooseHomePage(isSwitching: true),
+        builder: (_) => const ResidentUnitSwitcherPage(),
+      ),
+    );
+  }
+
+  void _openHelpdesk(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const MyHelpdeskRequestsPage(),
+      ),
+    );
+  }
+
+  void _openAnnouncements(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const ResidentAnnouncementsPage(),
+      ),
+    );
+  }
+
+  void _openStaffManager(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const ResidentStaffManagerPage(),
+      ),
+    );
+  }
+
+  void _openParking(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const ResidentParkingPage(),
+      ),
+    );
+  }
+
+  void _openManagePets(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const ManagePetsPage(),
+      ),
+    );
+  }
+
+  void _openUnitDetails(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const ResidentUnitDetailsPage(),
+      ),
+    );
+  }
+
+  void _openAmenityEvents(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const ResidentAmenityEventPage(),
+      ),
+    );
+  }
+
+  void _openCommunityRules(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const ResidentCommunityRulesPage(),
+      ),
+    );
+  }
+
+  void _openCommunityForms(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const ResidentCommunityFormsPage(),
+      ),
+    );
+  }
+
+  void _openFileManager(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const ResidentFileManagerPage(),
+      ),
+    );
+  }
+
+  void _openVisitors(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const ResidentVisitorsPage(),
       ),
     );
   }
@@ -112,7 +224,7 @@ class MoreTab extends StatelessWidget {
                                       ),
                                       const SizedBox(width: 4),
                                       Text(
-                                        '$tower • Flat $flat',
+                                        '$tower • Unit $flat',
                                         style: const TextStyle(
                                           fontSize: 12,
                                           color: AppColors.grey,
@@ -135,11 +247,11 @@ class MoreTab extends StatelessWidget {
 
             const SizedBox(height: 20),
 
-            // ================= SWITCH FLAT =================
+            // ================= SWITCH UNIT =================
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: InkWell(
-                onTap: () => _openSwitchFlat(context),
+                onTap: () => _openUnitSwitcher(context),
                 borderRadius: BorderRadius.circular(14),
                 child: Container(
                   padding: const EdgeInsets.all(14),
@@ -172,7 +284,7 @@ class MoreTab extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Switch Flat',
+                              'Switch Unit',
                               style: TextStyle(
                                 fontSize: 13.5,
                                 fontWeight: FontWeight.w700,
@@ -181,7 +293,7 @@ class MoreTab extends StatelessWidget {
                             ),
                             SizedBox(height: 1),
                             Text(
-                              'Manage a different flat',
+                              'Manage another assigned unit',
                               style: TextStyle(
                                 fontSize: 11.5,
                                 color: AppColors.grey,
@@ -234,17 +346,57 @@ class MoreTab extends StatelessWidget {
               _MenuItem(
                 icon: Icons.assignment_outlined,
                 label: 'My Requests',
-                onTap: () {},
+                onTap: () => _openHelpdesk(context),
               ),
               _MenuItem(
                 icon: Icons.people_outline,
                 label: 'My Visitors',
-                onTap: () {},
+                onTap: () => _openVisitors(context),
               ),
               _MenuItem(
                 icon: Icons.event_note_outlined,
-                label: 'My Bookings',
-                onTap: () {},
+                label: 'Amenity & Event',
+                onTap: () => _openAmenityEvents(context),
+              ),
+              _MenuItem(
+                icon: Icons.campaign_outlined,
+                label: 'Announcements',
+                onTap: () => _openAnnouncements(context),
+              ),
+              _MenuItem(
+                icon: Icons.groups_outlined,
+                label: 'Staff Manager',
+                onTap: () => _openStaffManager(context),
+              ),
+              _MenuItem(
+                icon: Icons.local_parking_outlined,
+                label: 'Parking',
+                onTap: () => _openParking(context),
+              ),
+              _MenuItem(
+                icon: Icons.pets_outlined,
+                label: 'Manage Pets',
+                onTap: () => _openManagePets(context),
+              ),
+              _MenuItem(
+                icon: Icons.apartment_outlined,
+                label: 'Unit Details',
+                onTap: () => _openUnitDetails(context),
+              ),
+              _MenuItem(
+                icon: Icons.rule_folder_outlined,
+                label: 'Rules & Violations',
+                onTap: () => _openCommunityRules(context),
+              ),
+              _MenuItem(
+                icon: Icons.description_outlined,
+                label: 'Community Forms',
+                onTap: () => _openCommunityForms(context),
+              ),
+              _MenuItem(
+                icon: Icons.folder_open_outlined,
+                label: 'File Manager',
+                onTap: () => _openFileManager(context),
               ),
               _MenuItem(
                 icon: Icons.construction_rounded,
@@ -269,7 +421,7 @@ class MoreTab extends StatelessWidget {
               _MenuItem(
                 icon: Icons.help_outline_rounded,
                 label: 'Help & Support',
-                onTap: () {},
+                onTap: () => _openHelpdesk(context),
               ),
               _MenuItem(
                 icon: Icons.privacy_tip_outlined,
@@ -369,8 +521,22 @@ class MoreTab extends StatelessWidget {
                 width: double.infinity,
                 height: 48,
                 child: OutlinedButton.icon(
-                  onPressed: () {
-                    Navigator.pushReplacementNamed(context, AppRoutes.login);
+                  onPressed: () async {
+                    try {
+                      await SecureAuthSessionStore().clear();
+                    } on AuthException catch (error) {
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(error.message)),
+                      );
+                      return;
+                    }
+                    if (!context.mounted) return;
+                    Navigator.pushNamedAndRemoveUntil(
+                      context,
+                      AppRoutes.login,
+                      (_) => false,
+                    );
                   },
                   icon: const Icon(
                     Icons.logout_rounded,
