@@ -29,8 +29,13 @@ class ResidentVisitorLog {
     required this.mobileNumber,
     required this.vehicleNumber,
     required this.note,
+    required this.idProof,
+    required this.photoUrl,
     required this.entryReasonName,
+    required this.purpose,
+    required this.subPurpose,
     required this.status,
+    required this.approvalStatus,
     required this.checkedInAt,
     required this.checkedOutAt,
   });
@@ -40,15 +45,38 @@ class ResidentVisitorLog {
   final String mobileNumber;
   final String? vehicleNumber;
   final String? note;
+  final String? idProof;
+  final String? photoUrl;
   final String? entryReasonName;
+  final String? purpose;
+  final String? subPurpose;
   final String status;
-  final DateTime checkedInAt;
+  final String? approvalStatus;
+  final DateTime? checkedInAt;
   final DateTime? checkedOutAt;
+
+  bool get requiresResidentApproval {
+    final approvalStatus = this.approvalStatus?.toUpperCase();
+    if (approvalStatus != null) {
+      return approvalStatus == 'PENDING' ||
+          approvalStatus == 'PENDING_APPROVAL';
+    }
+    return status == 'PENDING' ||
+        status == 'PENDING_APPROVAL' ||
+        status == 'CHECKED_IN';
+  }
 
   factory ResidentVisitorLog.fromJson(Object? value) {
     final json = _object(value, 'visitor log');
     final status = _string(json, 'status', 'visitor log');
-    if (!const {'CHECKED_IN', 'CHECKED_OUT'}.contains(status)) {
+    if (!const {
+      'CHECKED_IN',
+      'CHECKED_OUT',
+      'PENDING',
+      'PENDING_APPROVAL',
+      'APPROVED',
+      'REJECTED',
+    }.contains(status)) {
       throw FormatException('Unknown visitor log status: $status');
     }
     return ResidentVisitorLog(
@@ -57,9 +85,14 @@ class ResidentVisitorLog {
       mobileNumber: _string(json, 'mobileNumber', 'visitor log'),
       vehicleNumber: _optionalString(json, 'vehicleNumber', 'visitor log'),
       note: _optionalString(json, 'note', 'visitor log'),
+      idProof: _optionalString(json, 'idProof', 'visitor log'),
+      photoUrl: _optionalString(json, 'photoUrl', 'visitor log'),
       entryReasonName: _optionalString(json, 'entryReasonName', 'visitor log'),
+      purpose: _optionalString(json, 'purpose', 'visitor log'),
+      subPurpose: _optionalString(json, 'subPurpose', 'visitor log'),
       status: status,
-      checkedInAt: _date(json, 'checkedInAt', 'visitor log'),
+      approvalStatus: _optionalString(json, 'approvalStatus', 'visitor log'),
+      checkedInAt: _optionalDate(json, 'checkedInAt', 'visitor log'),
       checkedOutAt: _optionalDate(json, 'checkedOutAt', 'visitor log'),
     );
   }
@@ -77,7 +110,7 @@ class ResidentExpectedVisitor {
     required this.notes,
     required this.visitorCode,
     required this.guestCount,
-    required this.idProof,
+    required this.subPurpose,
     required this.status,
   });
 
@@ -91,7 +124,7 @@ class ResidentExpectedVisitor {
   final String? notes;
   final String? visitorCode;
   final int? guestCount;
-  final String? idProof;
+  final String? subPurpose;
   final String status;
 
   bool get canEdit => status == 'PRE_APPROVED' || status == 'EXPECTED';
@@ -124,7 +157,7 @@ class ResidentExpectedVisitor {
       notes: _optionalString(json, 'notes', 'expected visitor'),
       visitorCode: _optionalString(json, 'visitorCode', 'expected visitor'),
       guestCount: (guestCount as num?)?.toInt(),
-      idProof: _optionalString(json, 'idProof', 'expected visitor'),
+      subPurpose: _optionalString(json, 'subPurpose', 'expected visitor'),
       status: status,
     );
   }

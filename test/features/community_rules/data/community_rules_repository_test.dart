@@ -203,6 +203,8 @@ Map<String, Object?> _ruleJson() => {
       'documentUrl': null,
       'fineAmount': 250000,
       'acceptedAt': '2026-10-12T10:00:00.000Z',
+      'createdAt': '2026-10-01T10:00:00.000Z',
+      'updatedAt': '2026-10-01T10:00:00.000Z',
     };
 
 Map<String, Object?> _violationJson() => {

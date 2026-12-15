@@ -11,8 +11,15 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../data/staff_manager_repository.dart';
 
+enum ResidentStaffStatusFilter { all, active, inactive }
+
 class ResidentStaffManagerPage extends StatefulWidget {
-  const ResidentStaffManagerPage({super.key});
+  const ResidentStaffManagerPage({
+    super.key,
+    this.initialStatusFilter = ResidentStaffStatusFilter.all,
+  });
+
+  final ResidentStaffStatusFilter initialStatusFilter;
 
   @override
   State<ResidentStaffManagerPage> createState() =>
@@ -24,6 +31,7 @@ class _ResidentStaffManagerPageState extends State<ResidentStaffManagerPage> {
   final TextEditingController _searchController = TextEditingController();
   List<ResidentStaffMember> _staff = const [];
   String? _designation;
+  late ResidentStaffStatusFilter _statusFilter;
   DateTime? _fromDate;
   DateTime? _toDate;
   bool _isLoading = true;
@@ -32,6 +40,7 @@ class _ResidentStaffManagerPageState extends State<ResidentStaffManagerPage> {
   @override
   void initState() {
     super.initState();
+    _statusFilter = widget.initialStatusFilter;
     _loadStaff();
   }
 
@@ -68,6 +77,14 @@ class _ResidentStaffManagerPageState extends State<ResidentStaffManagerPage> {
   List<ResidentStaffMember> get _filteredStaff {
     final query = _searchController.text.trim().toLowerCase();
     return _staff.where((member) {
+      if (_statusFilter == ResidentStaffStatusFilter.active &&
+          member.status != 'ACTIVE') {
+        return false;
+      }
+      if (_statusFilter == ResidentStaffStatusFilter.inactive &&
+          member.status == 'ACTIVE') {
+        return false;
+      }
       if (_designation != null && member.designation != _designation) {
         return false;
       }
@@ -111,6 +128,7 @@ class _ResidentStaffManagerPageState extends State<ResidentStaffManagerPage> {
   bool get _hasFilters =>
       _searchController.text.isNotEmpty ||
       _designation != null ||
+      _statusFilter != ResidentStaffStatusFilter.all ||
       _fromDate != null ||
       _toDate != null;
 
@@ -127,6 +145,7 @@ class _ResidentStaffManagerPageState extends State<ResidentStaffManagerPage> {
     setState(() {
       _searchController.clear();
       _designation = null;
+      _statusFilter = ResidentStaffStatusFilter.all;
       _fromDate = null;
       _toDate = null;
     });
@@ -333,18 +352,6 @@ class _ResidentStaffManagerPageState extends State<ResidentStaffManagerPage> {
         foregroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
         title: const Text('Staff Manager'),
-        actions: [
-          IconButton(
-            tooltip: 'Export CSV',
-            onPressed: _isLoading || _error != null ? null : _exportCsv,
-            icon: const Icon(Icons.download_outlined),
-          ),
-          IconButton(
-            tooltip: 'Print staff list',
-            onPressed: _isLoading || _error != null ? null : _printStaff,
-            icon: const Icon(Icons.print_outlined),
-          ),
-        ],
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
@@ -388,7 +395,7 @@ class _ResidentStaffManagerPageState extends State<ResidentStaffManagerPage> {
                             assignedDate: _formatDate(
                               DateTime.tryParse(member.startDate),
                             ),
-                            onCall: member.phone?.trim().isNotEmpty == true
+                            onPhoneTap: member.phone?.trim().isNotEmpty == true
                                 ? () => _callStaffMember(member.phone)
                                 : null,
                           ),
@@ -478,10 +485,34 @@ class _ResidentStaffManagerPageState extends State<ResidentStaffManagerPage> {
                 .toList(growable: false),
             onChanged: (value) => setState(() => _designation = value),
           ),
+          const SizedBox(height: 10),
+          DropdownButtonFormField<ResidentStaffStatusFilter>(
+            initialValue: _statusFilter,
+            isExpanded: true,
+            decoration: _filterDecoration('Status'),
+            items: ResidentStaffStatusFilter.values
+                .map(
+                  (status) => DropdownMenuItem(
+                    value: status,
+                    child: Text(_statusFilterLabel(status)),
+                  ),
+                )
+                .toList(growable: false),
+            onChanged: (value) {
+              if (value != null) setState(() => _statusFilter = value);
+            },
+          ),
         ],
       ),
     );
   }
+
+  String _statusFilterLabel(ResidentStaffStatusFilter status) =>
+      switch (status) {
+        ResidentStaffStatusFilter.all => 'All statuses',
+        ResidentStaffStatusFilter.active => 'Active',
+        ResidentStaffStatusFilter.inactive => 'Inactive',
+      };
 
   InputDecoration _filterDecoration(String label) => InputDecoration(
         labelText: label,
@@ -502,14 +533,14 @@ class _StaffCard extends StatelessWidget {
     required this.statusLabel,
     required this.statusColor,
     required this.assignedDate,
-    required this.onCall,
+    this.onPhoneTap,
   });
 
   final ResidentStaffMember member;
   final String statusLabel;
   final Color statusColor;
   final String assignedDate;
-  final VoidCallback? onCall;
+  final VoidCallback? onPhoneTap;
 
   @override
   Widget build(BuildContext context) {
@@ -612,6 +643,7 @@ class _StaffCard extends StatelessWidget {
                 _InfoLine(
                   icon: Icons.phone_outlined,
                   text: member.phone!,
+                  onTap: onPhoneTap,
                 ),
               _InfoLine(
                 icon: Icons.home_outlined,
@@ -630,17 +662,6 @@ class _StaffCard extends StatelessWidget {
                 ),
             ],
           ),
-          if (onCall != null) ...[
-            const SizedBox(height: 10),
-            Align(
-              alignment: Alignment.centerRight,
-              child: OutlinedButton.icon(
-                onPressed: onCall,
-                icon: const Icon(Icons.call_outlined, size: 18),
-                label: const Text('Call'),
-              ),
-            ),
-          ],
         ],
       ),
     );
@@ -648,26 +669,52 @@ class _StaffCard extends StatelessWidget {
 }
 
 class _InfoLine extends StatelessWidget {
-  const _InfoLine({required this.icon, required this.text});
+  const _InfoLine({required this.icon, required this.text, this.onTap});
 
   final IconData icon;
   final String text;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    final content = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, color: AppColors.grey, size: 15),
+        Icon(
+          icon,
+          color: onTap == null ? AppColors.grey : AppColors.primary,
+          size: 15,
+        ),
         const SizedBox(width: 5),
         Flexible(
           child: Text(
             text,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: AppColors.grey, fontSize: 11.5),
+            style: TextStyle(
+              color: onTap == null ? AppColors.grey : AppColors.primary,
+              fontSize: 11.5,
+              decoration: onTap == null ? null : TextDecoration.underline,
+            ),
           ),
         ),
       ],
+    );
+
+    if (onTap == null) return content;
+    return Semantics(
+      button: true,
+      label: 'Call $text',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(6),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 2),
+            child: content,
+          ),
+        ),
+      ),
     );
   }
 }

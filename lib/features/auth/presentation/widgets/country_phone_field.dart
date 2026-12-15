@@ -203,15 +203,18 @@ class _CountryPhoneFieldState extends State<CountryPhoneField> {
                           itemCount: countries.length,
                           itemBuilder: (context, index) {
                             final item = countries[index];
-                            return ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              leading: Text(
-                                _flag(item.code),
-                                style: const TextStyle(fontSize: 22),
+                            return Material(
+                              color: Colors.transparent,
+                              child: ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                leading: Text(
+                                  _flag(item.code),
+                                  style: const TextStyle(fontSize: 22),
+                                ),
+                                title: Text(item.name),
+                                trailing: Text(item.dialCode),
+                                onTap: () => Navigator.pop(context, item),
                               ),
-                              title: Text(item.name),
-                              trailing: Text(item.dialCode),
-                              onTap: () => Navigator.pop(context, item),
                             );
                           },
                         ),

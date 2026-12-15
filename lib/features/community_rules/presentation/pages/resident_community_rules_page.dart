@@ -4,11 +4,19 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/constants/app_colors.dart';
+import '../../../../routes/app_routes.dart';
 import '../../data/community_rules_models.dart';
 import '../../data/community_rules_repository.dart';
 
 class ResidentCommunityRulesPage extends StatefulWidget {
-  const ResidentCommunityRulesPage({super.key});
+  const ResidentCommunityRulesPage({
+    super.key,
+    this.isLoginGate = false,
+    this.repository,
+  });
+
+  final bool isLoginGate;
+  final CommunityRulesRepository? repository;
 
   @override
   State<ResidentCommunityRulesPage> createState() =>
@@ -17,20 +25,30 @@ class ResidentCommunityRulesPage extends StatefulWidget {
 
 class _ResidentCommunityRulesPageState
     extends State<ResidentCommunityRulesPage> {
-  final CommunityRulesRepository _repository = CommunityRulesRepository();
+  late final CommunityRulesRepository _repository;
   final TextEditingController _searchController = TextEditingController();
 
   bool _loading = true;
   bool _acknowledged = false;
-  bool _agreed = false;
   bool _acknowledging = false;
   bool _violationsLoading = false;
   bool _showRules = false;
+  int _currentRuleIndex = 0;
   String? _error;
   String? _violationsError;
   List<CommunityRule> _rules = const [];
   List<CommunityViolation> _violations = const [];
+  final Set<String> _acceptedRuleIds = {};
   final Set<String> _downloadingRules = {};
+
+  CommunityRule? get _currentRule =>
+      _rules.isEmpty ? null : _rules[_currentRuleIndex];
+
+  bool get _currentRuleAccepted =>
+      _currentRule != null && _acceptedRuleIds.contains(_currentRule!.id);
+
+  bool get _isLastRule =>
+      _currentRule != null && _currentRuleIndex == _rules.length - 1;
 
   List<CommunityRule> get _filteredRules {
     final search = _searchController.text.trim().toLowerCase();
@@ -44,6 +62,7 @@ class _ResidentCommunityRulesPageState
   @override
   void initState() {
     super.initState();
+    _repository = widget.repository ?? CommunityRulesRepository();
     _load();
   }
 
@@ -66,19 +85,35 @@ class _ResidentCommunityRulesPageState
       ]);
       final acknowledgment = values[0] as CommunityRulesAcknowledgment;
       final rules = values[1] as List<CommunityRule>;
+      final acknowledgmentAt = acknowledgment.acknowledgedAt;
+      final policyChanged = widget.isLoginGate &&
+          acknowledgmentAt != null &&
+          rules.any((rule) {
+            return rule.createdAt?.isAfter(acknowledgmentAt) ?? false;
+          });
+      final hasCurrentAcknowledgment =
+          acknowledgment.isAcknowledged && !policyChanged;
+      if (widget.isLoginGate && hasCurrentAcknowledgment) {
+        _goToResidentHome();
+        return;
+      }
+      if (_currentRuleIndex >= rules.length) {
+        _currentRuleIndex = 0;
+      }
       List<CommunityViolation> violations = const [];
-      if (acknowledgment.isAcknowledged) {
+      if (hasCurrentAcknowledgment && !widget.isLoginGate) {
         violations = await _repository.loadMyViolations();
       }
       if (!mounted) return;
       setState(() {
-        _acknowledged = acknowledgment.isAcknowledged;
+        _acknowledged = hasCurrentAcknowledgment;
         _rules = rules;
         _violations = violations;
         _violationsError = null;
         _loading = false;
       });
     } on CommunityRulesException catch (error) {
+      if (await _redirectIfUnauthorized(error)) return;
       if (!mounted) return;
       setState(() {
         _error = error.message;
@@ -88,25 +123,87 @@ class _ResidentCommunityRulesPageState
   }
 
   Future<void> _acknowledgeRules() async {
+    if (!_currentRuleAccepted || !_isLastRule || _acknowledging) return;
     setState(() {
       _acknowledging = true;
       _error = null;
     });
     try {
-      await _repository.acknowledgeRules();
+      if (!_acknowledged) {
+        await _repository.acknowledgeRules();
+      }
       if (!mounted) return;
+      if (widget.isLoginGate) {
+        _goToResidentHome();
+        return;
+      }
       setState(() {
         _acknowledged = true;
         _acknowledging = false;
       });
       await _loadViolations();
     } on CommunityRulesException catch (error) {
+      if (await _redirectIfUnauthorized(error)) return;
       if (!mounted) return;
       setState(() {
         _error = error.message;
         _acknowledging = false;
       });
     }
+  }
+
+  void _advanceRule() {
+    if (!_currentRuleAccepted || _acknowledging) return;
+    if (_isLastRule) {
+      _acknowledgeRules();
+      return;
+    }
+    setState(() => _currentRuleIndex++);
+  }
+
+  void _previousRule() {
+    if (_currentRuleIndex == 0 || _acknowledging) return;
+    setState(() => _currentRuleIndex--);
+  }
+
+  void _goToResidentHome() {
+    if (!mounted) return;
+    Navigator.pushNamedAndRemoveUntil(
+      context,
+      AppRoutes.residentHome,
+      (_) => false,
+    );
+  }
+
+  Future<bool> _redirectIfUnauthorized(CommunityRulesException error) async {
+    if (error.statusCode != 401) return false;
+
+    CommunityRulesException? clearError;
+    try {
+      await _repository.clearSession();
+    } on CommunityRulesException catch (error) {
+      clearError = error;
+    }
+    if (!mounted) return true;
+
+    final messenger = ScaffoldMessenger.of(context);
+    Navigator.pushNamedAndRemoveUntil(
+      context,
+      AppRoutes.login,
+      (_) => false,
+    );
+    if (clearError != null) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Your session expired, but sign-in data could not be cleared: '
+            '${clearError.message}',
+          ),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    }
+    return true;
   }
 
   Future<void> _loadViolations() async {
@@ -122,6 +219,7 @@ class _ResidentCommunityRulesPageState
         _violationsLoading = false;
       });
     } on CommunityRulesException catch (error) {
+      if (await _redirectIfUnauthorized(error)) return;
       if (!mounted) return;
       setState(() {
         _violationsError = error.message;
@@ -148,6 +246,7 @@ class _ResidentCommunityRulesPageState
         _showMessage('${document.fileName} saved.');
       }
     } on CommunityRulesException catch (error) {
+      if (await _redirectIfUnauthorized(error)) return;
       if (mounted) _showMessage(error.message, isError: true);
     } on PlatformException catch (error) {
       if (mounted) {
@@ -187,6 +286,9 @@ class _ResidentCommunityRulesPageState
       builder: (context) => _ObjectionSheet(
         repository: _repository,
         violation: violation,
+        onUnauthorized: (error) async {
+          await _redirectIfUnauthorized(error);
+        },
       ),
     );
     if (!mounted || submission == null) return;
@@ -200,6 +302,7 @@ class _ResidentCommunityRulesPageState
       _showMessage('Your objection has been submitted.');
       await _loadViolations();
     } on CommunityRulesException catch (error) {
+      if (await _redirectIfUnauthorized(error)) return;
       if (mounted) _showMessage(error.message, isError: true);
     }
   }
@@ -236,7 +339,7 @@ class _ResidentCommunityRulesPageState
           ? const Center(child: CircularProgressIndicator())
           : _error != null && !_acknowledged
               ? _PageError(message: _error!, onRetry: _load)
-              : !_acknowledged
+              : widget.isLoginGate || !_acknowledged
                   ? _buildAcknowledgmentGate()
                   : _error != null
                       ? _PageError(message: _error!, onRetry: _load)
@@ -245,6 +348,9 @@ class _ResidentCommunityRulesPageState
   }
 
   Widget _buildAcknowledgmentGate() {
+    final rule = _currentRule;
+    final isLastRule = _isLastRule;
+
     return ListView(
       padding: const EdgeInsets.all(18),
       children: [
@@ -259,59 +365,85 @@ class _ResidentCommunityRulesPageState
             message: 'No rules have been published yet.',
             icon: Icons.info_outline,
           )
-        else
-          ..._rules.map(
-            (rule) => Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: _RuleCard(
-                rule: rule,
-                acceptedAt: null,
-                downloading: _downloadingRules.contains(rule.id),
-                onDownload:
-                    rule.documentUrl == null ? null : () => _downloadRule(rule),
+        else ...[
+          LinearProgressIndicator(
+            value: (_currentRuleIndex + 1) / _rules.length,
+            minHeight: 6,
+            borderRadius: BorderRadius.circular(8),
+            color: AppColors.primary,
+            backgroundColor: AppColors.primaryTint,
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'Rule ${_currentRuleIndex + 1} of ${_rules.length}',
+            style: const TextStyle(
+              color: AppColors.primary,
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _RuleCard(
+              rule: rule!,
+              acceptedAt: null,
+              downloading: _downloadingRules.contains(rule.id),
+              onDownload:
+                  rule.documentUrl == null ? null : () => _downloadRule(rule),
+              showAgreementCheckbox: true,
+              agreed: _acceptedRuleIds.contains(rule.id),
+              onAgreementChanged: _acknowledging
+                  ? null
+                  : (value) {
+                      setState(() {
+                        if (value == true) {
+                          _acceptedRuleIds.add(rule.id);
+                        } else {
+                          _acceptedRuleIds.remove(rule.id);
+                        }
+                      });
+                    },
+            ),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _error!,
+              style: const TextStyle(color: AppColors.error),
+            ),
+          ],
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              OutlinedButton.icon(
+                onPressed: _currentRuleIndex == 0 || _acknowledging
+                    ? null
+                    : _previousRule,
+                icon: const Icon(Icons.arrow_back_rounded),
+                label: const Text('Previous'),
               ),
-            ),
-          ),
-        const SizedBox(height: 4),
-        Card(
-          color: Colors.white,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: _agreed,
-                  onChanged: (value) =>
-                      setState(() => _agreed = value ?? false),
-                  controlAffinity: ListTileControlAffinity.leading,
-                  title: const Text(
-                    'I agree to the community rules and regulations, and I '
-                    'understand that violations may be tagged against my unit '
-                    'and can result in a fine.',
-                    style: TextStyle(fontSize: 13, height: 1.4),
-                  ),
+              const Spacer(),
+              FilledButton.icon(
+                onPressed: _currentRuleAccepted && !_acknowledging
+                    ? _advanceRule
+                    : null,
+                icon: Icon(
+                  isLastRule
+                      ? Icons.check_rounded
+                      : Icons.arrow_forward_rounded,
                 ),
-                if (_error != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    _error!,
-                    style: const TextStyle(color: AppColors.error),
-                  ),
-                ],
-                const SizedBox(height: 8),
-                FilledButton(
-                  onPressed:
-                      _agreed && !_acknowledging ? _acknowledgeRules : null,
-                  child: Text(
-                    _acknowledging ? 'Saving…' : 'Continue',
-                  ),
+                label: Text(
+                  _acknowledging
+                      ? 'Saving…'
+                      : isLastRule
+                          ? 'Agree and continue'
+                          : 'Next rule',
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ),
+        ],
       ],
     );
   }
@@ -460,10 +592,12 @@ class _ObjectionSheet extends StatefulWidget {
   const _ObjectionSheet({
     required this.repository,
     required this.violation,
+    required this.onUnauthorized,
   });
 
   final CommunityRulesRepository repository;
   final CommunityViolation violation;
+  final Future<void> Function(CommunityRulesException error) onUnauthorized;
 
   @override
   State<_ObjectionSheet> createState() => _ObjectionSheetState();
@@ -509,6 +643,10 @@ class _ObjectionSheetState extends State<_ObjectionSheet> {
         _uploading = false;
       });
     } on CommunityRulesException catch (error) {
+      if (error.statusCode == 401) {
+        await widget.onUnauthorized(error);
+        return;
+      }
       if (!mounted) return;
       setState(() {
         _error = error.message;
@@ -774,12 +912,18 @@ class _RuleCard extends StatelessWidget {
     required this.acceptedAt,
     required this.downloading,
     required this.onDownload,
+    this.showAgreementCheckbox = false,
+    this.agreed = false,
+    this.onAgreementChanged,
   });
 
   final CommunityRule rule;
   final DateTime? acceptedAt;
   final bool downloading;
   final VoidCallback? onDownload;
+  final bool showAgreementCheckbox;
+  final bool agreed;
+  final ValueChanged<bool?>? onAgreementChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -856,6 +1000,20 @@ class _RuleCard extends StatelessWidget {
                     ),
                   ],
                 ],
+              ),
+            ],
+            if (showAgreementCheckbox) ...[
+              const SizedBox(height: 8),
+              const Divider(height: 1),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: agreed,
+                onChanged: onAgreementChanged,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: Text(
+                  'I have read and agree to "${rule.title}"',
+                  style: const TextStyle(fontSize: 13, height: 1.4),
+                ),
               ),
             ],
           ],

@@ -2,20 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../core/constants/app_colors.dart';
+import '../../../../features/auth/presentation/widgets/country_phone_field.dart';
 import '../../data/visitors_models.dart';
+import '../../data/visitor_purposes.dart';
 import '../../data/visitors_repository.dart';
-
-const _visitorTypes = [
-  'Guest',
-  'Delivery',
-  'Cab',
-  'Home Service',
-  'Food',
-  'Food Delivery',
-  'Parcel',
-  'Service',
-  'Other',
-];
 
 class VisitorFormPage extends StatefulWidget {
   const VisitorFormPage({
@@ -35,14 +25,15 @@ class _VisitorFormPageState extends State<VisitorFormPage> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _codeController;
   late final TextEditingController _nameController;
-  late final TextEditingController _phoneController;
   late final TextEditingController _guestCountController;
   late final TextEditingController _vehicleController;
-  late final TextEditingController _idProofController;
   late final TextEditingController _notesController;
+  late final TextEditingController _customPurposeController;
   late DateTime _expectedDate;
   late TimeOfDay? _expectedTime;
   late String _visitorType;
+  String? _subPurpose;
+  String _phoneNumber = '+91';
   bool _saving = false;
   String? _error;
 
@@ -54,28 +45,46 @@ class _VisitorFormPageState extends State<VisitorFormPage> {
     final visitor = widget.visitor;
     _codeController = TextEditingController(text: visitor?.visitorCode ?? '');
     _nameController = TextEditingController(text: visitor?.expectedName ?? '');
-    _phoneController = TextEditingController(text: visitor?.phone ?? '');
     _guestCountController = TextEditingController(
-      text: visitor?.guestCount?.toString() ?? '1',
+      text: visitor?.guestCount?.toString() ?? '',
     );
     _vehicleController =
         TextEditingController(text: visitor?.vehicleNumber ?? '');
-    _idProofController = TextEditingController(text: visitor?.idProof ?? '');
     _notesController = TextEditingController(text: visitor?.notes ?? '');
     _expectedDate = visitor?.expectedDate ?? DateTime.now();
     _expectedTime = _parseTime(visitor?.expectedTime);
-    _visitorType = visitor?.visitorType ?? _visitorTypes.first;
+    _phoneNumber =
+        visitor?.phone?.trim().isNotEmpty == true ? visitor!.phone! : '+91';
+    final storedPurpose = visitor?.visitorType ?? '';
+    _visitorType = storedPurpose.isEmpty
+        ? ''
+        : visitorPurposes.contains(storedPurpose)
+            ? storedPurpose
+            : 'Other';
+    final storedSubPurpose = visitor?.subPurpose;
+    final options = visitorSubPurposeOptions[_visitorType];
+    _subPurpose = options?.contains(storedSubPurpose) == true
+        ? storedSubPurpose
+        : storedSubPurpose == null || storedSubPurpose.isEmpty
+            ? null
+            : 'Other';
+    _customPurposeController = TextEditingController(
+      text: _visitorType == 'Other' && storedPurpose != 'Other'
+          ? storedPurpose
+          : _subPurpose == 'Other' && storedSubPurpose != 'Other'
+              ? storedSubPurpose
+              : '',
+    );
   }
 
   @override
   void dispose() {
     _codeController.dispose();
     _nameController.dispose();
-    _phoneController.dispose();
     _guestCountController.dispose();
     _vehicleController.dispose();
-    _idProofController.dispose();
     _notesController.dispose();
+    _customPurposeController.dispose();
     super.dispose();
   }
 
@@ -129,10 +138,12 @@ class _VisitorFormPageState extends State<VisitorFormPage> {
             '${_expectedTime!.minute.toString().padLeft(2, '0')}';
     final notes = _notesController.text.trim();
     final expectedName = _nameController.text.trim();
-    final phone = _phoneController.text.trim();
+    final phone = _phoneNumber.trim();
     final vehicleNumber = _vehicleController.text.trim();
     final visitorCode = _codeController.text.trim();
-    final idProof = _idProofController.text.trim();
+    final customPurpose = _customPurposeController.text.trim();
+    final visitorType = _visitorType == 'Other' ? customPurpose : _visitorType;
+    final subPurpose = _subPurpose == 'Other' ? customPurpose : _subPurpose;
 
     try {
       final visitor = widget.visitor;
@@ -140,28 +151,28 @@ class _VisitorFormPageState extends State<VisitorFormPage> {
         await widget.repository.createPreVisitor(
           expectedName: expectedName,
           phone: phone,
-          visitorType: _visitorType,
+          visitorType: visitorType,
+          subPurpose: subPurpose,
           expectedDate: expectedDate,
           expectedTime: expectedTime,
-          vehicleNumber: vehicleNumber,
+          vehicleNumber: vehicleNumber.isEmpty ? null : vehicleNumber,
           notes: notes.isEmpty ? null : notes,
           visitorCode: visitorCode,
           guestCount: guestCount,
-          idProof: idProof,
         );
       } else {
         await widget.repository.updatePreVisitor(
           id: visitor.id,
           expectedName: expectedName,
           phone: phone,
-          visitorType: _visitorType,
+          visitorType: visitorType,
+          subPurpose: subPurpose,
           expectedDate: expectedDate,
           expectedTime: expectedTime,
-          vehicleNumber: vehicleNumber,
+          vehicleNumber: vehicleNumber.isEmpty ? null : vehicleNumber,
           notes: notes.isEmpty ? null : notes,
           visitorCode: visitorCode,
           guestCount: guestCount,
-          idProof: idProof,
         );
       }
       if (mounted) Navigator.of(context).pop(true);
@@ -187,11 +198,6 @@ class _VisitorFormPageState extends State<VisitorFormPage> {
         '${_expectedDate.year}';
     final timeText =
         _expectedTime?.format(context) ?? 'Optional - select a time';
-    final typeOptions = {
-      ..._visitorTypes,
-      if (!_visitorTypes.contains(_visitorType)) _visitorType,
-    }.toList();
-
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -227,27 +233,26 @@ class _VisitorFormPageState extends State<VisitorFormPage> {
                 children: [
                   _textField(
                     controller: _codeController,
-                    label: 'Visitor Code',
+                    label: 'Visitor Code *',
                     hint: 'Enter visitor or gate pass code',
                     maxLength: 40,
                   ),
                   _textField(
                     controller: _nameController,
-                    label: 'Visitor Name',
+                    label: 'Visitor Name *',
                     hint: 'Enter full name',
                     maxLength: 160,
                   ),
-                  _textField(
-                    controller: _phoneController,
-                    label: 'Mobile Number',
-                    hint: 'Include country code if needed',
-                    keyboardType: TextInputType.phone,
-                    maxLength: 32,
+                  CountryPhoneField(
+                    value: _phoneNumber,
+                    label: 'Mobile Number *',
+                    hint: '98765 43210',
+                    onChanged: (value) => setState(() => _phoneNumber = value),
                     validator: _validatePhone,
                   ),
                   _textField(
                     controller: _guestCountController,
-                    label: 'Number of Guests',
+                    label: 'Number of Guests *',
                     hint: '1',
                     keyboardType: TextInputType.number,
                     maxLength: 4,
@@ -263,31 +268,87 @@ class _VisitorFormPageState extends State<VisitorFormPage> {
                     label: 'Vehicle Number',
                     hint: 'e.g. MH 12 AB 1234',
                     maxLength: 32,
+                    validator: (_) => null,
                   ),
-                  const _VisitorFieldLabel('Purpose'),
+                  const _VisitorFieldLabel('Purpose *'),
                   const SizedBox(height: 7),
                   DropdownButtonFormField<String>(
-                    initialValue: _visitorType,
+                    initialValue: _visitorType.isEmpty ? null : _visitorType,
                     decoration: _inputDecoration('Select purpose'),
-                    items: typeOptions
+                    items: visitorPurposes
                         .map((type) =>
                             DropdownMenuItem(value: type, child: Text(type)))
                         .toList(),
+                    validator: (value) =>
+                        value == null ? 'Purpose is required.' : null,
                     onChanged: _saving
                         ? null
                         : (value) {
                             if (value != null) {
-                              setState(() => _visitorType = value);
+                              setState(() {
+                                _visitorType = value;
+                                _subPurpose = null;
+                                _customPurposeController.clear();
+                              });
                             }
                           },
                   ),
-                  const SizedBox(height: 16),
-                  _textField(
-                    controller: _idProofController,
-                    label: 'ID Proof',
-                    hint: 'Type or number of ID proof',
-                    maxLength: 60,
-                  ),
+                  if (visitorSubPurposeOptions[_visitorType]
+                      case final options?) ...[
+                    const SizedBox(height: 16),
+                    const _VisitorFieldLabel('Provider / Brand *'),
+                    const SizedBox(height: 7),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey('sub-purpose-$_visitorType'),
+                      initialValue: _subPurpose,
+                      decoration: _inputDecoration('Select provider / brand'),
+                      items: options
+                          .map((option) => DropdownMenuItem(
+                                value: option,
+                                child: Text(option),
+                              ))
+                          .toList(),
+                      validator: (value) => value == null
+                          ? 'Provider / brand is required.'
+                          : null,
+                      onChanged: _saving
+                          ? null
+                          : (value) {
+                              setState(() {
+                                _subPurpose = value;
+                                if (value != 'Other') {
+                                  _customPurposeController.clear();
+                                }
+                              });
+                            },
+                    ),
+                  ],
+                  if (_visitorType == 'Other' || _subPurpose == 'Other') ...[
+                    const SizedBox(height: 16),
+                    _VisitorFieldLabel(
+                      _visitorType == 'Other'
+                          ? 'Specify Purpose *'
+                          : 'Provider / Company *',
+                    ),
+                    const SizedBox(height: 7),
+                    TextFormField(
+                      controller: _customPurposeController,
+                      enabled: !_saving,
+                      textCapitalization: TextCapitalization.sentences,
+                      maxLength: 120,
+                      validator: (value) =>
+                          (value == null || value.trim().isEmpty)
+                              ? _visitorType == 'Other'
+                                  ? 'Custom purpose is required.'
+                                  : 'Custom provider is required.'
+                              : null,
+                      decoration: _inputDecoration(
+                        _visitorType == 'Other'
+                            ? 'Enter purpose of visit'
+                            : 'Enter provider / company name',
+                      ).copyWith(counterText: ''),
+                    ),
+                  ],
                   _datePickerTile(
                     label: 'Expected Date',
                     value: dateText,
@@ -372,6 +433,7 @@ class _VisitorFormPageState extends State<VisitorFormPage> {
     TextInputType keyboardType = TextInputType.text,
     String? Function(String?)? validator,
   }) {
+    final validationLabel = label.replaceFirst(' *', '');
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Column(
@@ -386,7 +448,7 @@ class _VisitorFormPageState extends State<VisitorFormPage> {
             maxLength: maxLength,
             validator: validator ??
                 (value) => value == null || value.trim().isEmpty
-                    ? '$label is required.'
+                    ? '$validationLabel is required.'
                     : null,
             decoration: _inputDecoration(hint).copyWith(counterText: ''),
           ),

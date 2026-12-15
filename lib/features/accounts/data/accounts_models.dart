@@ -32,6 +32,7 @@ class ResidentAccountInvoice {
     required this.financialYear,
     required this.party,
     required this.unitLabel,
+    this.unitId,
     required this.invoiceDate,
     required this.dueDate,
     required this.source,
@@ -49,6 +50,7 @@ class ResidentAccountInvoice {
   final String financialYear;
   final String party;
   final String? unitLabel;
+  final String? unitId;
   final String invoiceDate;
   final String? dueDate;
   final String source;
@@ -75,6 +77,7 @@ class ResidentAccountInvoice {
       financialYear: _requireString(json, 'financialYear', 'invoice'),
       party: _requireString(json, 'party', 'invoice'),
       unitLabel: _optionalString(json, 'unitLabel', 'invoice'),
+      unitId: _optionalString(json, 'unitId', 'invoice'),
       invoiceDate: _requireString(json, 'invoiceDate', 'invoice'),
       dueDate: _optionalString(json, 'dueDate', 'invoice'),
       source: _requireString(json, 'source', 'invoice'),
@@ -87,6 +90,181 @@ class ResidentAccountInvoice {
       lines: rawLines
           .map(ResidentAccountInvoiceLine.fromJson)
           .toList(growable: false),
+    );
+  }
+}
+
+class ResidentAccountInvoiceDocumentBiller {
+  const ResidentAccountInvoiceDocumentBiller({
+    required this.name,
+    required this.address,
+    required this.gstin,
+    required this.pan,
+    required this.societyRegistrationNumber,
+    required this.logoUrl,
+    required this.signatureUrl,
+    required this.signatoryName,
+    required this.signatoryTitle,
+  });
+
+  final String name;
+  final String? address;
+  final String? gstin;
+  final String? pan;
+  final String? societyRegistrationNumber;
+  final String? logoUrl;
+  final String? signatureUrl;
+  final String? signatoryName;
+  final String? signatoryTitle;
+
+  factory ResidentAccountInvoiceDocumentBiller.fromJson(Object? value) {
+    final json = _requireObject(value, 'invoice document biller');
+    return ResidentAccountInvoiceDocumentBiller(
+      name: _requireString(json, 'name', 'invoice document biller'),
+      address: _optionalString(json, 'address', 'invoice document biller'),
+      gstin: _optionalString(json, 'gstin', 'invoice document biller'),
+      pan: _optionalString(json, 'pan', 'invoice document biller'),
+      societyRegistrationNumber: _optionalString(
+        json,
+        'societyRegistrationNumber',
+        'invoice document biller',
+      ),
+      logoUrl: _optionalString(json, 'logoUrl', 'invoice document biller'),
+      signatureUrl:
+          _optionalString(json, 'signatureUrl', 'invoice document biller'),
+      signatoryName:
+          _optionalString(json, 'signatoryName', 'invoice document biller'),
+      signatoryTitle:
+          _optionalString(json, 'signatoryTitle', 'invoice document biller'),
+    );
+  }
+}
+
+class ResidentAccountInvoiceDocumentParty {
+  const ResidentAccountInvoiceDocumentParty({
+    required this.name,
+    required this.unitLabel,
+    required this.address,
+    required this.email,
+    required this.phone,
+  });
+
+  final String name;
+  final String unitLabel;
+  final String? address;
+  final String? email;
+  final String? phone;
+
+  factory ResidentAccountInvoiceDocumentParty.fromJson(Object? value) {
+    final json = _requireObject(value, 'invoice document party');
+    return ResidentAccountInvoiceDocumentParty(
+      name: _requireString(json, 'name', 'invoice document party'),
+      unitLabel: _requireString(json, 'unitLabel', 'invoice document party'),
+      address: _optionalString(json, 'address', 'invoice document party'),
+      email: _optionalString(json, 'email', 'invoice document party'),
+      phone: _optionalString(json, 'phone', 'invoice document party'),
+    );
+  }
+}
+
+class ResidentAccountInvoiceDocumentLine {
+  const ResidentAccountInvoiceDocumentLine({
+    required this.srNo,
+    required this.glNo,
+    required this.glHead,
+    required this.description,
+    required this.amountMinor,
+    required this.gstHeadName,
+    required this.gstRatePct,
+    required this.gstAmountMinor,
+    required this.totalMinor,
+  });
+
+  final int srNo;
+  final String glNo;
+  final String glHead;
+  final String? description;
+  final int amountMinor;
+  final String? gstHeadName;
+  final double? gstRatePct;
+  final int gstAmountMinor;
+  final int totalMinor;
+
+  factory ResidentAccountInvoiceDocumentLine.fromJson(Object? value) {
+    final json = _requireObject(value, 'invoice document line');
+    return ResidentAccountInvoiceDocumentLine(
+      srNo: _requireInt(json, 'srNo', 'invoice document line'),
+      glNo: _requireString(json, 'glNo', 'invoice document line'),
+      glHead: _requireString(json, 'glHead', 'invoice document line'),
+      description:
+          _optionalString(json, 'description', 'invoice document line'),
+      amountMinor: _requireInt(json, 'amountMinor', 'invoice document line'),
+      gstHeadName:
+          _optionalString(json, 'gstHeadName', 'invoice document line'),
+      gstRatePct: _optionalDouble(json, 'gstRatePct', 'invoice document line'),
+      gstAmountMinor:
+          _requireInt(json, 'gstAmountMinor', 'invoice document line'),
+      totalMinor: _requireInt(json, 'totalMinor', 'invoice document line'),
+    );
+  }
+}
+
+class ResidentAccountInvoiceDocument {
+  const ResidentAccountInvoiceDocument({
+    required this.documentNo,
+    required this.financialYear,
+    required this.documentDate,
+    required this.dueDate,
+    required this.biller,
+    required this.billedTo,
+    required this.lines,
+    required this.subtotalMinor,
+    required this.gstTotalMinor,
+    required this.grandTotalMinor,
+    required this.paidMinor,
+    required this.balanceMinor,
+    required this.footer,
+    required this.voided,
+  });
+
+  final String documentNo;
+  final String financialYear;
+  final String documentDate;
+  final String? dueDate;
+  final ResidentAccountInvoiceDocumentBiller biller;
+  final ResidentAccountInvoiceDocumentParty billedTo;
+  final List<ResidentAccountInvoiceDocumentLine> lines;
+  final int subtotalMinor;
+  final int gstTotalMinor;
+  final int grandTotalMinor;
+  final int paidMinor;
+  final int balanceMinor;
+  final String? footer;
+  final bool voided;
+
+  factory ResidentAccountInvoiceDocument.fromJson(Object? value) {
+    final json = _requireObject(_unwrapData(value), 'invoice document');
+    final rawLines = json['lines'];
+    if (rawLines is! List) {
+      throw const FormatException('Invalid "lines" in invoice document.');
+    }
+    return ResidentAccountInvoiceDocument(
+      documentNo: _requireString(json, 'documentNo', 'invoice document'),
+      financialYear: _requireString(json, 'financialYear', 'invoice document'),
+      documentDate: _requireString(json, 'documentDate', 'invoice document'),
+      dueDate: _optionalString(json, 'dueDate', 'invoice document'),
+      biller: ResidentAccountInvoiceDocumentBiller.fromJson(json['biller']),
+      billedTo: ResidentAccountInvoiceDocumentParty.fromJson(json['billedTo']),
+      lines: rawLines
+          .map(ResidentAccountInvoiceDocumentLine.fromJson)
+          .toList(growable: false),
+      subtotalMinor: _requireInt(json, 'subtotalMinor', 'invoice document'),
+      gstTotalMinor: _requireInt(json, 'gstTotalMinor', 'invoice document'),
+      grandTotalMinor: _requireInt(json, 'grandTotalMinor', 'invoice document'),
+      paidMinor: _requireInt(json, 'paidMinor', 'invoice document'),
+      balanceMinor: _requireInt(json, 'balanceMinor', 'invoice document'),
+      footer: _optionalString(json, 'footer', 'invoice document'),
+      voided: _requireBool(json, 'voided', 'invoice document'),
     );
   }
 }
@@ -368,6 +546,22 @@ int _requireInt(
     if (parsed != null) return parsed;
   }
   throw FormatException('Invalid "$key" in $context; expected an integer.');
+}
+
+double? _optionalDouble(
+  Map<String, dynamic> json,
+  String key,
+  String context,
+) {
+  final value = json[key];
+  if (value == null) return null;
+  if (value is num) return value.toDouble();
+  if (value is String) {
+    final parsed = double.tryParse(value);
+    if (parsed != null) return parsed;
+  }
+  throw FormatException(
+      'Invalid "$key" in $context; expected a number or null.');
 }
 
 bool _requireBool(

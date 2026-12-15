@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:jinanam_property_member/features/auth/data/auth_models.dart';
 import 'package:jinanam_property_member/features/auth/data/auth_session_store.dart';
+import 'package:jinanam_property_member/features/auth/data/resident_profile_repository.dart';
+import 'package:jinanam_property_member/features/auth/presentation/pages/change_password_page.dart';
 import 'package:jinanam_property_member/features/home_selection/presentation/pages/resident_unit_switcher_page.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/state/selected_flat.dart';
@@ -14,9 +18,10 @@ import '../../../../features/parking/presentation/pages/resident_parking_page.da
 import '../../../../features/pets/presentation/pages/manage_pets_page.dart';
 import '../../../../features/staff_manager/presentation/pages/resident_staff_manager_page.dart';
 import '../../../../features/unit_details/presentation/pages/resident_unit_details_page.dart';
+import '../../../../features/user_agreement/presentation/pages/resident_user_agreement_page.dart';
 import '../../../../features/visitors/presentation/pages/resident_visitors_page.dart';
 import '../../../../routes/app_routes.dart';
-
+import 'package:url_launcher/url_launcher.dart';
 import 'account_deletion_page.dart';
 import 'construction_updates_page.dart';
 
@@ -122,6 +127,24 @@ class MoreTab extends StatelessWidget {
     );
   }
 
+  void _openChangePassword(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const ChangePasswordPage(),
+      ),
+    );
+  }
+
+  void _openUserAgreement(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const ResidentUserAgreementPage(),
+      ),
+    );
+  }
+
   void _openVisitors(BuildContext context) {
     Navigator.push(
       context,
@@ -129,6 +152,42 @@ class MoreTab extends StatelessWidget {
         builder: (_) => const ResidentVisitorsPage(),
       ),
     );
+  }
+
+  Future<void> _launchUrl(BuildContext context, String value) async {
+    final uri = Uri.tryParse(value);
+    if (uri == null ||
+        (uri.scheme != 'https' && uri.scheme != 'http') ||
+        uri.host.isEmpty) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('This link is invalid.')),
+        );
+      }
+      return;
+    }
+
+    try {
+      final opened = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!opened && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not open this link.')),
+        );
+      }
+    } on PlatformException catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Could not open this link: ${error.message ?? 'Unknown error.'}',
+            ),
+          ),
+        );
+      }
+    }
   }
 
   @override
@@ -161,89 +220,7 @@ class MoreTab extends StatelessWidget {
           children: [
             const SizedBox(height: 18),
 
-            // ================= PROFILE CARD =================
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.white,
-                  borderRadius: BorderRadius.circular(18),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.05),
-                      blurRadius: 14,
-                      offset: const Offset(0, 5),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      height: 60,
-                      width: 60,
-                      decoration: const BoxDecoration(
-                        color: AppColors.primaryTint,
-                        shape: BoxShape.circle,
-                      ),
-                      alignment: Alignment.center,
-                      child: const Icon(
-                        Icons.person_rounded,
-                        color: AppColors.primary,
-                        size: 32,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Resident Member',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.black,
-                              letterSpacing: 0.1,
-                            ),
-                          ),
-                          const SizedBox(height: 5),
-                          ValueListenableBuilder<String>(
-                            valueListenable: SelectedFlat.tower,
-                            builder: (context, tower, _) {
-                              return ValueListenableBuilder<String>(
-                                valueListenable: SelectedFlat.flat,
-                                builder: (context, flat, __) {
-                                  return Row(
-                                    children: [
-                                      const Icon(
-                                        Icons.home_rounded,
-                                        size: 12,
-                                        color: AppColors.grey,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        '$tower • Unit $flat',
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          color: AppColors.grey,
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                      ),
-                                    ],
-                                  );
-                                },
-                              );
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            const _ResidentProfileCard(),
 
             const SizedBox(height: 20),
 
@@ -323,12 +300,12 @@ class MoreTab extends StatelessWidget {
               _MenuItem(
                 icon: Icons.person_outline_rounded,
                 label: 'Personal Information',
-                onTap: () {},
+                onTap: () => _openUnitDetails(context),
               ),
               _MenuItem(
                 icon: Icons.lock_outline_rounded,
                 label: 'Change Password',
-                onTap: () {},
+                onTap: () => _openChangePassword(context),
               ),
               _MenuItem(
                 icon: Icons.notifications_none_rounded,
@@ -379,11 +356,6 @@ class MoreTab extends StatelessWidget {
                 onTap: () => _openManagePets(context),
               ),
               _MenuItem(
-                icon: Icons.apartment_outlined,
-                label: 'Unit Details',
-                onTap: () => _openUnitDetails(context),
-              ),
-              _MenuItem(
                 icon: Icons.rule_folder_outlined,
                 label: 'Rules & Violations',
                 onTap: () => _openCommunityRules(context),
@@ -424,14 +396,23 @@ class MoreTab extends StatelessWidget {
                 onTap: () => _openHelpdesk(context),
               ),
               _MenuItem(
+                icon: Icons.gavel_outlined,
+                label: 'User Agreement',
+                onTap: () => _openUserAgreement(context),
+              ),
+              _MenuItem(
                 icon: Icons.privacy_tip_outlined,
                 label: 'Privacy Policy',
-                onTap: () {},
+                onTap: () => _launchUrl(
+                  context,
+                  'https://jinanamproperty.com/privacy',
+                ),
               ),
               _MenuItem(
                 icon: Icons.info_outline_rounded,
                 label: 'About JiNANAM',
-                onTap: () {},
+                onTap: () =>
+                    _launchUrl(context, 'https://jinanamproperty.com/'),
               ),
             ]),
 
@@ -631,6 +612,257 @@ class _MenuItem {
     required this.label,
     required this.onTap,
   });
+}
+
+class _ResidentProfileCard extends StatefulWidget {
+  const _ResidentProfileCard();
+
+  @override
+  State<_ResidentProfileCard> createState() => _ResidentProfileCardState();
+}
+
+class _ResidentProfileCardState extends State<_ResidentProfileCard> {
+  final ResidentProfileRepository _repository = ResidentProfileRepository();
+  bool _uploading = false;
+
+  @override
+  void dispose() {
+    _repository.close();
+    super.dispose();
+  }
+
+  Future<void> _changePhoto() async {
+    if (_uploading) return;
+    try {
+      final selection = await FilePicker.pickFile(
+        type: FileType.image,
+      );
+      if (selection == null || !mounted) return;
+      setState(() => _uploading = true);
+      await _repository.uploadProfilePhoto(selection);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Profile photo updated.')),
+      );
+    } on ResidentProfileException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.message)),
+      );
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not update your photo: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  Future<void> _removePhoto() async {
+    if (_uploading) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Remove profile photo?'),
+        content: const Text('Your profile will show the default avatar.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _uploading = true);
+    try {
+      await _repository.removeProfilePhoto();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Profile photo removed.')),
+      );
+    } on ResidentProfileException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.message)),
+      );
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not remove your photo: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppColors.white,
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.05),
+              blurRadius: 14,
+              offset: const Offset(0, 5),
+            ),
+          ],
+        ),
+        child: AnimatedBuilder(
+          animation: Listenable.merge([
+            SelectedFlat.residentName,
+            SelectedFlat.profilePhotoUrl,
+            SelectedFlat.unitSummary,
+          ]),
+          builder: (context, _) => Row(
+            children: [
+              InkWell(
+                onTap: _changePhoto,
+                customBorder: const CircleBorder(),
+                child: Stack(
+                  children: [
+                    CircleAvatar(
+                      radius: 30,
+                      backgroundColor: AppColors.primaryTint,
+                      backgroundImage:
+                          SelectedFlat.profilePhotoUrl.value == null
+                              ? null
+                              : NetworkImage(
+                                  SelectedFlat.profilePhotoUrl.value!,
+                                ),
+                      child: _uploading
+                          ? const CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppColors.primary,
+                            )
+                          : SelectedFlat.profilePhotoUrl.value == null
+                              ? const Icon(
+                                  Icons.person_rounded,
+                                  color: AppColors.primary,
+                                  size: 32,
+                                )
+                              : null,
+                    ),
+                    if (!_uploading)
+                      const Positioned(
+                        right: 0,
+                        bottom: 0,
+                        child: CircleAvatar(
+                          radius: 10,
+                          backgroundColor: AppColors.primary,
+                          child: Icon(
+                            Icons.camera_alt_rounded,
+                            color: Colors.white,
+                            size: 12,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      SelectedFlat.residentName.value.isEmpty
+                          ? 'Resident'
+                          : SelectedFlat.residentName.value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.black,
+                        letterSpacing: 0.1,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.home_rounded,
+                          size: 12,
+                          color: AppColors.grey,
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            SelectedFlat.unitSummary.value,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.grey,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Row(
+                      children: [
+                        TextButton(
+                          onPressed: _uploading ? null : _changePhoto,
+                          style: TextButton.styleFrom(
+                            padding: EdgeInsets.zero,
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: Text(
+                            _uploading ? 'Saving photo…' : 'Change photo',
+                            style: const TextStyle(
+                              color: AppColors.primary,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        if (!_uploading &&
+                            SelectedFlat.profilePhotoUrl.value != null) ...[
+                          const SizedBox(width: 14),
+                          TextButton(
+                            onPressed: _removePhoto,
+                            style: TextButton.styleFrom(
+                              padding: EdgeInsets.zero,
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            child: const Text(
+                              'Remove',
+                              style: TextStyle(
+                                color: AppColors.grey,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _SectionLabel extends StatelessWidget {

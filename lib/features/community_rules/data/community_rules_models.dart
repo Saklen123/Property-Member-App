@@ -23,6 +23,8 @@ class CommunityRule {
     required this.documentUrl,
     required this.fineAmount,
     required this.acceptedAt,
+    required this.createdAt,
+    required this.updatedAt,
   });
 
   final String id;
@@ -31,6 +33,8 @@ class CommunityRule {
   final String? documentUrl;
   final int? fineAmount;
   final DateTime? acceptedAt;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
 
   factory CommunityRule.fromJson(Object? value) {
     final json = _object(value, 'community rule');
@@ -41,6 +45,8 @@ class CommunityRule {
       documentUrl: _optionalString(json, 'documentUrl', 'community rule'),
       fineAmount: _optionalInt(json, 'fineAmount', 'community rule'),
       acceptedAt: _optionalDate(json, 'acceptedAt', 'community rule'),
+      createdAt: _optionalDate(json, 'createdAt', 'community rule'),
+      updatedAt: _optionalDate(json, 'updatedAt', 'community rule'),
     );
   }
 }

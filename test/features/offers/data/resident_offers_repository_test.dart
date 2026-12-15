@@ -38,6 +38,49 @@ void main() {
       expect(offers.single.expiresAt?.day, 10);
     });
 
+    test('loads popup banners from the ordered resident popup endpoint',
+        () async {
+      final client = MockClient((request) async {
+        expect(request.method, 'GET');
+        expect(request.url.path, '/api/ads/resident/popup');
+        expect(request.headers['Authorization'], 'Bearer resident-token');
+        return http.Response(
+          jsonEncode([
+            {
+              'id': 'popup-1',
+              'title': 'First popup',
+              'imageUrl': 'https://cdn.example.com/first.jpg',
+              'linkUrl': 'https://offers.example.com/first',
+              'status': 'ACTIVE',
+              'section': 'POPUP',
+              'popupOrder': 1,
+              'expiresAt': null,
+            },
+            {
+              'id': 'popup-2',
+              'title': 'Second popup',
+              'imageUrl': 'https://cdn.example.com/second.jpg',
+              'linkUrl': 'https://offers.example.com/second',
+              'status': 'ACTIVE',
+              'section': 'POPUP',
+              'popupOrder': 2,
+              'expiresAt': null,
+            },
+          ]),
+          200,
+        );
+      });
+      addTearDown(client.close);
+      final repository = _repository(client);
+
+      final banners = await repository.loadPopupBanners();
+
+      expect(banners.map((banner) => banner.title), [
+        'First popup',
+        'Second popup',
+      ]);
+    });
+
     test('rejects non-resident sessions before making API requests', () async {
       var requestCount = 0;
       final client = MockClient((_) async {

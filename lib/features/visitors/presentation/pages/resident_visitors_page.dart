@@ -1,32 +1,52 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/constants/app_colors.dart';
 import '../../data/visitors_models.dart';
 import '../../data/visitors_repository.dart';
 import 'visitor_form_page.dart';
 
-enum _VisitorFilter { all, checkedIn, checkedOut, preApproved }
+enum ResidentVisitorFilter {
+  all,
+  pendingApproval,
+  checkedIn,
+  checkedOut,
+  preApproved,
+}
+
+enum _VisitorDateFilterAction { from, to, clear }
 
 class ResidentVisitorsPage extends StatefulWidget {
-  const ResidentVisitorsPage({super.key});
+  const ResidentVisitorsPage({
+    super.key,
+    this.initialFilter = ResidentVisitorFilter.all,
+    this.repository,
+  });
+
+  final ResidentVisitorFilter initialFilter;
+  final VisitorsRepository? repository;
 
   @override
   State<ResidentVisitorsPage> createState() => _ResidentVisitorsPageState();
 }
 
 class _ResidentVisitorsPageState extends State<ResidentVisitorsPage> {
-  final VisitorsRepository _repository = VisitorsRepository();
+  late final VisitorsRepository _repository;
   final TextEditingController _searchController = TextEditingController();
+  final Set<String> _respondingVisitorIds = {};
   ResidentVisitorsData? _data;
   bool _loading = true;
   String? _error;
-  _VisitorFilter _filter = _VisitorFilter.all;
+  ResidentVisitorFilter _filter = ResidentVisitorFilter.all;
   DateTime? _dateFrom;
   DateTime? _dateTo;
 
   @override
   void initState() {
     super.initState();
+    _repository = widget.repository ?? VisitorsRepository();
+    _filter = widget.initialFilter;
     _loadVisitors();
   }
 
@@ -69,7 +89,13 @@ class _ResidentVisitorsPageState extends State<ResidentVisitorsPage> {
         (visitor) => _VisitorListItem.fromExpected(visitor),
       ),
     ];
-    entries.sort((a, b) => b.sortDate.compareTo(a.sortDate));
+    entries.sort((a, b) {
+      final aDate = a.sortDate;
+      final bDate = b.sortDate;
+      if (aDate == null) return bDate == null ? 0 : 1;
+      if (bDate == null) return -1;
+      return bDate.compareTo(aDate);
+    });
     return entries;
   }
 
@@ -84,26 +110,31 @@ class _ResidentVisitorsPageState extends State<ResidentVisitorsPage> {
       if (!matchesSearch) return false;
 
       final matchesStatus = switch (_filter) {
-        _VisitorFilter.all => true,
-        _VisitorFilter.checkedIn => visitor.status == 'CHECKED_IN',
-        _VisitorFilter.checkedOut => visitor.status == 'CHECKED_OUT',
-        _VisitorFilter.preApproved =>
+        ResidentVisitorFilter.all => true,
+        ResidentVisitorFilter.pendingApproval => visitor.requiresApproval,
+        ResidentVisitorFilter.checkedIn => visitor.status == 'CHECKED_IN',
+        ResidentVisitorFilter.checkedOut => visitor.status == 'CHECKED_OUT',
+        ResidentVisitorFilter.preApproved =>
           visitor.status == 'PRE_APPROVED' || visitor.status == 'EXPECTED',
       };
       if (!matchesStatus) return false;
 
       final from = _dateFrom;
-      if (from != null &&
-          visitor.sortDate
-              .isBefore(DateTime(from.year, from.month, from.day))) {
-        return false;
+      final sortDate = visitor.sortDate;
+      if (from != null) {
+        if (sortDate == null ||
+            sortDate.isBefore(DateTime(from.year, from.month, from.day))) {
+          return false;
+        }
       }
       final to = _dateTo;
-      if (to != null &&
-          visitor.sortDate.isAfter(
-            DateTime(to.year, to.month, to.day, 23, 59, 59, 999),
-          )) {
-        return false;
+      if (to != null) {
+        if (sortDate == null ||
+            sortDate.isAfter(
+              DateTime(to.year, to.month, to.day, 23, 59, 59, 999),
+            )) {
+          return false;
+        }
       }
       return true;
     }).toList(growable: false);
@@ -121,23 +152,121 @@ class _ResidentVisitorsPageState extends State<ResidentVisitorsPage> {
     if (saved == true && mounted) await _loadVisitors();
   }
 
+  Future<void> _respondToVisitorRequest(
+    _VisitorListItem visitor, {
+    required bool approve,
+  }) async {
+    if (!approve) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Cancel visitor request?'),
+          content: Text("Cancel ${visitor.name}'s request to visit?"),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Keep request'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+              child: const Text('Cancel request'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+
+    setState(() => _respondingVisitorIds.add(visitor.id));
+    try {
+      if (approve) {
+        await _repository.approveVisitorRequest(visitor.id);
+      } else {
+        await _repository.rejectVisitorRequest(visitor.id);
+      }
+      if (!mounted) return;
+      _showMessage(
+        approve ? 'Visitor request approved.' : 'Visitor request cancelled.',
+      );
+      await _loadVisitors();
+    } on VisitorsException catch (error) {
+      if (mounted) _showMessage(error.message);
+    } finally {
+      if (mounted) {
+        setState(() => _respondingVisitorIds.remove(visitor.id));
+      }
+    }
+  }
+
   Future<void> _handleTap(_VisitorListItem visitor) async {
     final expected = visitor.expectedVisitor;
     if (expected != null && expected.canEdit) {
       await _openForm(visitor: expected);
       return;
     }
+    await _showVisitorDetails(visitor);
+  }
+
+  Future<void> _showVisitorDetails(_VisitorListItem visitor) async {
+    final details = <(String, String)>[
+      ('Status', visitor.status.replaceAll('_', ' ')),
+      if (visitor.approvalStatus != null || visitor.requiresApproval)
+        (
+          'Approval',
+          (visitor.approvalStatus ?? 'PENDING_APPROVAL').replaceAll('_', ' '),
+        ),
+      if (visitor.phone?.trim().isNotEmpty == true)
+        ('Phone', visitor.phone!.trim()),
+      ('Visitor type', visitor.type),
+      if (visitor.sortDate != null)
+        ('Date and time', _VisitorCard._formatDateTime(visitor.sortDate!)),
+      if (visitor.checkedOutAt != null)
+        (
+          'Checked out',
+          _VisitorCard._formatDateTime(visitor.checkedOutAt!),
+        ),
+      if (visitor.vehicleNumber?.trim().isNotEmpty == true)
+        ('Vehicle', visitor.vehicleNumber!.trim()),
+      if (visitor.idProof?.trim().isNotEmpty == true)
+        ('ID proof', visitor.idProof!.trim()),
+      if (visitor.note?.trim().isNotEmpty == true)
+        ('Gatekeeper note', visitor.note!.trim()),
+    ];
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        icon: const Icon(Icons.shield_outlined, color: AppColors.primary),
-        title: const Text('Not Allowed'),
-        content: Text(
-          expected == null
-              ? 'You are not allowed to edit this visitor entry. '
-                  'This entry was created by the gatekeeper.'
-              : 'This visitor entry can no longer be edited because it has '
-                  'been checked in or cancelled.',
+        title: Text(visitor.name),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (visitor.photoUrl?.trim().isNotEmpty == true) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.network(
+                      visitor.photoUrl!.trim(),
+                      width: double.infinity,
+                      height: 170,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) =>
+                          const SizedBox(
+                        height: 100,
+                        child: Center(
+                          child: Text('Could not load visitor photo.'),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                for (final (label, value) in details)
+                  _VisitorDetailRow(label: label, value: value),
+              ],
+            ),
+          ),
         ),
         actions: [
           TextButton(
@@ -167,13 +296,43 @@ class _ResidentVisitorsPageState extends State<ResidentVisitorsPage> {
     });
   }
 
+  Future<void> _callVisitor(String? phone) async {
+    final number = phone?.trim();
+    if (number == null || number.isEmpty) return;
+    try {
+      final opened = await launchUrl(
+        Uri(scheme: 'tel', path: number),
+        mode: LaunchMode.externalApplication,
+      );
+      if (!opened && mounted) {
+        _showMessage('Could not open the phone dialer.');
+      }
+    } on PlatformException catch (error) {
+      if (mounted) {
+        _showMessage('Could not open the phone dialer: ${error.message}');
+      }
+    }
+  }
+
+  bool get _hasFilters =>
+      _searchController.text.trim().isNotEmpty ||
+      _filter != ResidentVisitorFilter.all ||
+      _dateFrom != null ||
+      _dateTo != null;
+
   void _clearFilters() {
     _searchController.clear();
     setState(() {
-      _filter = _VisitorFilter.all;
+      _filter = ResidentVisitorFilter.all;
       _dateFrom = null;
       _dateTo = null;
     });
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
   }
 
   @override
@@ -185,7 +344,6 @@ class _ResidentVisitorsPageState extends State<ResidentVisitorsPage> {
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
-        automaticallyImplyLeading: false,
         title: const Text('Visitors'),
         actions: [
           IconButton(
@@ -213,15 +371,54 @@ class _ResidentVisitorsPageState extends State<ResidentVisitorsPage> {
               decoration: InputDecoration(
                 hintText: 'Search visitors...',
                 prefixIcon: const Icon(Icons.search_rounded),
-                suffixIcon: _searchController.text.isEmpty
-                    ? null
-                    : IconButton(
+                suffixIcon: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_searchController.text.isNotEmpty)
+                      IconButton(
+                        tooltip: 'Clear search',
                         onPressed: () {
                           _searchController.clear();
                           setState(() {});
                         },
                         icon: const Icon(Icons.close_rounded),
                       ),
+                    PopupMenuButton<_VisitorDateFilterAction>(
+                      tooltip: 'Filter visitors by date',
+                      icon: Icon(
+                        Icons.calendar_today_outlined,
+                        color: _dateFrom != null || _dateTo != null
+                            ? AppColors.primary
+                            : AppColors.grey,
+                      ),
+                      onSelected: (action) {
+                        switch (action) {
+                          case _VisitorDateFilterAction.from:
+                            _pickDate(from: true);
+                          case _VisitorDateFilterAction.to:
+                            _pickDate(from: false);
+                          case _VisitorDateFilterAction.clear:
+                            _clearFilters();
+                        }
+                      },
+                      itemBuilder: (context) => [
+                        PopupMenuItem(
+                          value: _VisitorDateFilterAction.from,
+                          child: Text(_dateLabel('From', _dateFrom)),
+                        ),
+                        PopupMenuItem(
+                          value: _VisitorDateFilterAction.to,
+                          child: Text(_dateLabel('To', _dateTo)),
+                        ),
+                        if (_hasFilters)
+                          const PopupMenuItem(
+                            value: _VisitorDateFilterAction.clear,
+                            child: Text('Clear filters'),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
                 filled: true,
                 fillColor: Colors.white,
                 border: OutlineInputBorder(
@@ -235,32 +432,8 @@ class _ResidentVisitorsPageState extends State<ResidentVisitorsPage> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                for (final filter in _VisitorFilter.values) _filterChip(filter),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _pickDate(from: true),
-                    icon: const Icon(Icons.calendar_today_outlined, size: 16),
-                    label: Text(_dateLabel('From', _dateFrom)),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _pickDate(from: false),
-                    icon: const Icon(Icons.calendar_today_outlined, size: 16),
-                    label: Text(_dateLabel('To', _dateTo)),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Clear filters',
-                  onPressed: _clearFilters,
-                  icon: const Icon(Icons.filter_alt_off_outlined),
-                ),
+                for (final filter in ResidentVisitorFilter.values)
+                  _filterChip(filter),
               ],
             ),
             const SizedBox(height: 12),
@@ -287,6 +460,16 @@ class _ResidentVisitorsPageState extends State<ResidentVisitorsPage> {
                 _VisitorCard(
                   visitor: visitor,
                   onTap: () => _handleTap(visitor),
+                  onCall: visitor.phone?.trim().isNotEmpty == true
+                      ? () => _callVisitor(visitor.phone)
+                      : null,
+                  onApprove: visitor.requiresApproval
+                      ? () => _respondToVisitorRequest(visitor, approve: true)
+                      : null,
+                  onReject: visitor.requiresApproval
+                      ? () => _respondToVisitorRequest(visitor, approve: false)
+                      : null,
+                  isResponding: _respondingVisitorIds.contains(visitor.id),
                 ),
           ],
         ),
@@ -294,14 +477,15 @@ class _ResidentVisitorsPageState extends State<ResidentVisitorsPage> {
     );
   }
 
-  Widget _filterChip(_VisitorFilter filter) {
+  Widget _filterChip(ResidentVisitorFilter filter) {
     final selected = _filter == filter;
     final count = _allVisitors.where((visitor) {
       return switch (filter) {
-        _VisitorFilter.all => true,
-        _VisitorFilter.checkedIn => visitor.status == 'CHECKED_IN',
-        _VisitorFilter.checkedOut => visitor.status == 'CHECKED_OUT',
-        _VisitorFilter.preApproved =>
+        ResidentVisitorFilter.all => true,
+        ResidentVisitorFilter.pendingApproval => visitor.requiresApproval,
+        ResidentVisitorFilter.checkedIn => visitor.status == 'CHECKED_IN',
+        ResidentVisitorFilter.checkedOut => visitor.status == 'CHECKED_OUT',
+        ResidentVisitorFilter.preApproved =>
           visitor.status == 'PRE_APPROVED' || visitor.status == 'EXPECTED',
       };
     }).length;
@@ -322,17 +506,19 @@ class _ResidentVisitorsPageState extends State<ResidentVisitorsPage> {
   }
 
   String get _filterTitle => switch (_filter) {
-        _VisitorFilter.all => 'All Visitors',
-        _VisitorFilter.checkedIn => 'Current In',
-        _VisitorFilter.checkedOut => 'Current Out',
-        _VisitorFilter.preApproved => 'Pre-Approved Visitors',
+        ResidentVisitorFilter.all => 'All Visitors',
+        ResidentVisitorFilter.pendingApproval => 'Pending Approval',
+        ResidentVisitorFilter.checkedIn => 'Current In',
+        ResidentVisitorFilter.checkedOut => 'Current Out',
+        ResidentVisitorFilter.preApproved => 'Pre-Approved Visitors',
       };
 
-  String _filterLabel(_VisitorFilter filter) => switch (filter) {
-        _VisitorFilter.all => 'All',
-        _VisitorFilter.checkedIn => 'Current In',
-        _VisitorFilter.checkedOut => 'Current Out',
-        _VisitorFilter.preApproved => 'Pre-Approved',
+  String _filterLabel(ResidentVisitorFilter filter) => switch (filter) {
+        ResidentVisitorFilter.all => 'All',
+        ResidentVisitorFilter.pendingApproval => 'Pending',
+        ResidentVisitorFilter.checkedIn => 'Current In',
+        ResidentVisitorFilter.checkedOut => 'Current Out',
+        ResidentVisitorFilter.preApproved => 'Pre-Approved',
       };
 
   String _dateLabel(String label, DateTime? date) {
@@ -350,9 +536,13 @@ class _VisitorListItem {
     required this.type,
     required this.vehicleNumber,
     required this.note,
+    required this.idProof,
+    required this.photoUrl,
     required this.status,
+    required this.approvalStatus,
     required this.sortDate,
     required this.checkedOutAt,
+    required this.requiresApproval,
     this.expectedVisitor,
   });
 
@@ -362,23 +552,39 @@ class _VisitorListItem {
   final String type;
   final String? vehicleNumber;
   final String? note;
+  final String? idProof;
+  final String? photoUrl;
   final String status;
-  final DateTime sortDate;
+  final String? approvalStatus;
+  final DateTime? sortDate;
   final DateTime? checkedOutAt;
   final ResidentExpectedVisitor? expectedVisitor;
+  final bool requiresApproval;
 
-  factory _VisitorListItem.fromLog(ResidentVisitorLog visitor) =>
-      _VisitorListItem(
-        id: visitor.id,
-        name: visitor.name,
-        phone: visitor.mobileNumber,
-        type: visitor.entryReasonName ?? 'Visit',
-        vehicleNumber: visitor.vehicleNumber,
-        note: visitor.note,
-        status: visitor.status,
-        sortDate: visitor.checkedInAt,
-        checkedOutAt: visitor.checkedOutAt,
-      );
+  factory _VisitorListItem.fromLog(ResidentVisitorLog visitor) {
+    final purpose = visitor.purpose?.trim();
+    final displayPurpose = purpose != null && purpose.isNotEmpty
+        ? purpose
+        : visitor.entryReasonName ?? 'Visit';
+    return _VisitorListItem(
+      id: visitor.id,
+      name: visitor.name,
+      phone: visitor.mobileNumber,
+      type: [
+        displayPurpose,
+        if (visitor.subPurpose?.isNotEmpty == true) visitor.subPurpose!,
+      ].join(' · '),
+      vehicleNumber: visitor.vehicleNumber,
+      note: visitor.note,
+      idProof: visitor.idProof,
+      photoUrl: visitor.photoUrl,
+      status: visitor.status,
+      approvalStatus: visitor.approvalStatus,
+      sortDate: visitor.checkedInAt ?? visitor.checkedOutAt,
+      checkedOutAt: visitor.checkedOutAt,
+      requiresApproval: visitor.requiresResidentApproval,
+    );
+  }
 
   factory _VisitorListItem.fromExpected(ResidentExpectedVisitor visitor) {
     final expectedDate = visitor.expectedDate;
@@ -389,10 +595,16 @@ class _VisitorListItem {
       id: visitor.id,
       name: visitor.expectedName,
       phone: visitor.phone,
-      type: visitor.visitorType ?? 'Visitor',
+      type: [
+        visitor.visitorType ?? 'Visitor',
+        if (visitor.subPurpose?.isNotEmpty == true) visitor.subPurpose!,
+      ].join(' · '),
       vehicleNumber: visitor.vehicleNumber,
       note: visitor.notes,
+      idProof: null,
+      photoUrl: null,
       status: visitor.status,
+      approvalStatus: null,
       sortDate: DateTime(
         expectedDate.year,
         expectedDate.month,
@@ -402,6 +614,7 @@ class _VisitorListItem {
       ),
       checkedOutAt: null,
       expectedVisitor: visitor,
+      requiresApproval: false,
     );
   }
 }
@@ -410,15 +623,30 @@ class _VisitorCard extends StatelessWidget {
   const _VisitorCard({
     required this.visitor,
     required this.onTap,
+    required this.onCall,
+    required this.onApprove,
+    required this.onReject,
+    required this.isResponding,
   });
 
   final _VisitorListItem visitor;
   final VoidCallback onTap;
+  final VoidCallback? onCall;
+  final VoidCallback? onApprove;
+  final VoidCallback? onReject;
+  final bool isResponding;
 
   @override
   Widget build(BuildContext context) {
-    final (label, foreground, background) = _statusColors(visitor.status);
+    final status =
+        visitor.requiresApproval ? 'PENDING_APPROVAL' : visitor.status;
+    final (label, foreground, background) = _statusColors(status);
     final checkedOut = visitor.checkedOutAt;
+    final photoUrl = visitor.photoUrl?.trim();
+    const avatarFallback = Icon(
+      Icons.person_outline_rounded,
+      color: AppColors.primary,
+    );
     return Card(
       color: Colors.white,
       elevation: 0,
@@ -438,13 +666,23 @@ class _VisitorCard extends StatelessWidget {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const CircleAvatar(
+                  CircleAvatar(
                     radius: 21,
                     backgroundColor: AppColors.primaryTint,
-                    child: Icon(
-                      Icons.person_outline_rounded,
-                      color: AppColors.primary,
-                    ),
+                    child: photoUrl == null || photoUrl.isEmpty
+                        ? avatarFallback
+                        : ClipOval(
+                            child: Image.network(
+                              photoUrl,
+                              width: 42,
+                              height: 42,
+                              fit: BoxFit.cover,
+                              loadingBuilder: (context, child, progress) =>
+                                  progress == null ? child : avatarFallback,
+                              errorBuilder: (context, error, stackTrace) =>
+                                  avatarFallback,
+                            ),
+                          ),
                   ),
                   const SizedBox(width: 11),
                   Expanded(
@@ -459,13 +697,30 @@ class _VisitorCard extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: 3),
-                        Text(
-                          visitor.phone ?? 'Phone not provided',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.grey,
+                        if (visitor.phone?.trim().isNotEmpty == true)
+                          InkWell(
+                            onTap: onCall,
+                            borderRadius: BorderRadius.circular(4),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 1),
+                              child: Text(
+                                visitor.phone!.trim(),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.primary,
+                                  decoration: TextDecoration.underline,
+                                ),
+                              ),
+                            ),
+                          )
+                        else
+                          const Text(
+                            'Phone not provided',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.grey,
+                            ),
                           ),
-                        ),
                       ],
                     ),
                   ),
@@ -498,7 +753,9 @@ class _VisitorCard extends StatelessWidget {
                   ),
                   _VisitorMetadata(
                     icon: Icons.schedule_rounded,
-                    text: _formatDateTime(visitor.sortDate),
+                    text: visitor.sortDate == null
+                        ? 'Date unavailable'
+                        : _formatDateTime(visitor.sortDate!),
                   ),
                   if (visitor.vehicleNumber?.isNotEmpty == true)
                     _VisitorMetadata(
@@ -522,6 +779,39 @@ class _VisitorCard extends StatelessWidget {
                   ),
                 ),
               ],
+              if (visitor.requiresApproval) ...[
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: isResponding ? null : onReject,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.error,
+                          side: const BorderSide(color: AppColors.error),
+                        ),
+                        child: const Text('Cancel'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: isResponding ? null : onApprove,
+                        child: isResponding
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text('Approve'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -535,12 +825,19 @@ class _VisitorCard extends StatelessWidget {
         return ('Current In', AppColors.iconGreen, AppColors.greenTint);
       case 'CHECKED_OUT':
         return ('Current Out', AppColors.iconSlate, AppColors.slateTint);
+      case 'PENDING':
+      case 'PENDING_APPROVAL':
+        return ('Pending Approval', AppColors.iconAmber, AppColors.amberTint);
       case 'PRE_APPROVED':
         return ('Pre-Approved', AppColors.iconBlue, AppColors.blueTint);
       case 'EXPECTED':
         return ('Expected', AppColors.iconAmber, AppColors.amberTint);
       case 'CANCELLED':
         return ('Cancelled', AppColors.iconSlate, AppColors.slateTint);
+      case 'APPROVED':
+        return ('Approved', AppColors.iconGreen, AppColors.greenTint);
+      case 'REJECTED':
+        return ('Rejected', AppColors.iconSlate, AppColors.slateTint);
       default:
         return (
           status.replaceAll('_', ' '),
@@ -593,6 +890,43 @@ class _VisitorMetadata extends StatelessWidget {
             ),
           ),
         ],
+      );
+}
+
+class _VisitorDetailRow extends StatelessWidget {
+  const _VisitorDetailRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 105,
+              child: Text(
+                label,
+                style: const TextStyle(
+                  color: AppColors.grey,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Expanded(
+              child: Text(
+                value,
+                style: const TextStyle(
+                  color: AppColors.black,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+          ],
+        ),
       );
 }
 

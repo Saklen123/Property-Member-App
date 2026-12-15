@@ -63,6 +63,34 @@ void main() {
       expect(announcement.detail, contains('Scheduled on'));
     });
 
+    test('parses attachment file sizes serialized as numeric strings',
+        () async {
+      final client = MockClient((_) async {
+        return _jsonResponse(
+          [
+            _announcementJson(
+              attachments: [
+                {
+                  'url': 'https://files.example.com/notice.pdf',
+                  'fileSize': '12345',
+                },
+              ],
+            ),
+          ],
+        );
+      });
+      addTearDown(client.close);
+      final repository = AnnouncementRepository(
+        client: client,
+        sessionStore: _SessionStore(_session()),
+        baseUrl: Uri.parse('https://api.example.com/api'),
+      );
+
+      final announcements = await repository.loadResidentAnnouncements();
+
+      expect(announcements.single.attachments.single.fileSize, 12345);
+    });
+
     test('downloads attachments through the authenticated API proxy', () async {
       final client = MockClient((request) async {
         expect(

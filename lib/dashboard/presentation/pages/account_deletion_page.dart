@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:jinanam_property_member/features/auth/data/auth_models.dart';
+import 'package:jinanam_property_member/features/auth/data/auth_repository.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../routes/app_routes.dart';
 
@@ -11,7 +13,9 @@ class AccountDeletionPage extends StatefulWidget {
 
 class _AccountDeletionPageState extends State<AccountDeletionPage> {
   final _confirmController = TextEditingController();
+  final AuthRepository _authRepository = AuthRepository();
   bool _understood = false;
+  bool _isDeleting = false;
 
   bool get _canDelete =>
       _understood && _confirmController.text.trim().toUpperCase() == 'DELETE';
@@ -19,15 +23,39 @@ class _AccountDeletionPageState extends State<AccountDeletionPage> {
   @override
   void dispose() {
     _confirmController.dispose();
+    _authRepository.close();
     super.dispose();
   }
 
-  void _deleteAccount() {
-    if (!_canDelete) return;
+  Future<void> _deleteAccount() async {
+    if (!_canDelete || _isDeleting) return;
+    setState(() => _isDeleting = true);
+    try {
+      await _authRepository.deactivateCurrentResidentMembership();
+      await _authRepository.clearSession();
+      if (!mounted) return;
+      Navigator.of(context).pushNamedAndRemoveUntil(
+        AppRoutes.login,
+        (_) => false,
+      );
+    } on AuthException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error.message),
+          backgroundColor: AppColors.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      setState(() => _isDeleting = false);
+    }
+  }
 
+  void _confirmDeleteAccount() {
+    if (!_canDelete || _isDeleting) return;
     showDialog(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
         ),
@@ -40,12 +68,12 @@ class _AccountDeletionPageState extends State<AccountDeletionPage> {
           ),
         ),
         content: const Text(
-          'This action is permanent. Your account and all data will be removed permanently.',
+          'This deactivates your resident access for the current home. Your society records are retained. Contact your society admin if you need access restored.',
           style: TextStyle(fontSize: 13.5, color: AppColors.grey),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: const Text(
               'Cancel',
               style: TextStyle(
@@ -56,8 +84,8 @@ class _AccountDeletionPageState extends State<AccountDeletionPage> {
           ),
           ElevatedButton(
             onPressed: () {
-              Navigator.pop(context); // close dialog
-              Navigator.pushReplacementNamed(context, AppRoutes.login);
+              Navigator.pop(dialogContext);
+              _deleteAccount();
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.error,
@@ -68,7 +96,7 @@ class _AccountDeletionPageState extends State<AccountDeletionPage> {
               ),
             ),
             child: const Text(
-              'Delete Forever',
+              'Deactivate Account',
               style: TextStyle(
                 fontWeight: FontWeight.w700,
                 fontSize: 13,
@@ -136,7 +164,7 @@ class _AccountDeletionPageState extends State<AccountDeletionPage> {
             const SizedBox(height: 8),
             const Center(
               child: Text(
-                'Deleting your account is permanent and\ncannot be undone.',
+                'This will remove your access to the\ncurrent home.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 13,
@@ -175,10 +203,9 @@ class _AccountDeletionPageState extends State<AccountDeletionPage> {
                         ),
                         SizedBox(height: 4),
                         Text(
-                          '• Account & profile details\n'
-                          '• Payment history and invoices\n'
-                          '• Requests, visitors, and bookings\n'
-                          '• All associated data',
+                          '• Resident access for this home is deactivated\n'
+                          '• Society records are retained\n'
+                          '• Contact your society admin to restore access',
                           style: TextStyle(
                             fontSize: 12,
                             color: AppColors.black,
@@ -292,7 +319,9 @@ class _AccountDeletionPageState extends State<AccountDeletionPage> {
               width: double.infinity,
               height: 50,
               child: ElevatedButton(
-                onPressed: _canDelete ? _deleteAccount : null,
+                onPressed: _canDelete && !_isDeleting
+                    ? _confirmDeleteAccount
+                    : null,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.error,
                   disabledBackgroundColor: AppColors.error.withOpacity(0.3),
@@ -302,14 +331,23 @@ class _AccountDeletionPageState extends State<AccountDeletionPage> {
                     borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-                child: const Text(
-                  'Delete My Account',
-                  style: TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.3,
-                  ),
-                ),
+                child: _isDeleting
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          color: Colors.white,
+                          strokeWidth: 2,
+                        ),
+                      )
+                    : const Text(
+                        'Delete My Account',
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
               ),
             ),
           ],

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:jinanam_property_member/dashboard/presentation/pages/booking_tab.dart';
 import 'package:jinanam_property_member/dashboard/presentation/pages/more_tab.dart';
+import 'package:jinanam_property_member/features/offers/presentation/widgets/resident_popup_ads.dart';
 import '../../../../core/constants/app_colors.dart';
 import 'account_tab.dart';
 import 'home_tab.dart';
@@ -15,22 +16,33 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   int _currentIndex = 0;
+  late final List<Widget> _tabs;
 
-  final List<Widget> _tabs = const [
-    HomeTab(),
-    AccountsTab(),
-    VisitorsTab(),
-    BookingsTab(),
-    MoreTab(),
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _tabs = [
+      HomeTab(onOpenAccounts: () => setState(() => _currentIndex = 1)),
+      const AccountsTab(),
+      const VisitorsTab(),
+      const BookingsTab(),
+      const MoreTab(),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
-      body: IndexedStack(
-        index: _currentIndex,
-        children: _tabs,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          IndexedStack(
+            index: _currentIndex,
+            children: _tabs,
+          ),
+          const ResidentPopupAds(),
+        ],
       ),
       bottomNavigationBar: Container(
         decoration: BoxDecoration(

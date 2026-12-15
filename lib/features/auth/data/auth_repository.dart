@@ -39,6 +39,126 @@ class AuthRepository {
     }
   }
 
+  Future<void> requestPasswordReset(String email) async {
+    await _post('auth/forgot-password', {
+      'email': email.trim().toLowerCase(),
+    }, failureLabel: 'Password reset');
+  }
+
+  Future<void> resetPassword({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) async {
+    await _post('auth/reset-password', {
+      'email': email.trim().toLowerCase(),
+      'code': code.trim(),
+      'newPassword': newPassword,
+    }, failureLabel: 'Password reset');
+  }
+
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final session = await _sessionStore.read();
+    if (session == null) {
+      throw const AuthException(
+        'Your sign-in has expired. Please log in again.',
+      );
+    }
+
+    final endpoint = ApiConfig.endpoint('auth/change-password', baseUrl: _baseUrl);
+    late final http.Response response;
+    try {
+      response = await _client
+          .put(
+            endpoint,
+            headers: {
+              'Accept': 'application/json',
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer ${session.accessToken}',
+            },
+            body: jsonEncode({
+              'oldPassword': currentPassword,
+              'newPassword': newPassword,
+            }),
+          )
+          .timeout(const Duration(seconds: 20));
+    } on TimeoutException {
+      throw const AuthException(
+        'The request timed out. Check your connection and try again.',
+      );
+    } on http.ClientException {
+      throw const AuthException(
+        'Could not connect to the password service. Please try again.',
+      );
+    }
+
+    if (response.statusCode >= 200 && response.statusCode < 300) return;
+
+    Object? decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } on FormatException {
+      decoded = null;
+    }
+    throw AuthException(
+      _errorMessage(
+        decoded,
+        response.statusCode,
+        failureLabel: 'Password change',
+      ),
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<void> deactivateCurrentResidentMembership() async {
+    final session = await _sessionStore.read();
+    if (session == null) {
+      throw const AuthException('Your sign-in has expired. Please log in again.');
+    }
+
+    final endpoint = ApiConfig.endpoint('me/deactivate', baseUrl: _baseUrl);
+    late final http.Response response;
+    try {
+      response = await _client
+          .post(
+            endpoint,
+            headers: {
+              'Accept': 'application/json',
+              'Authorization': 'Bearer ${session.accessToken}',
+            },
+          )
+          .timeout(const Duration(seconds: 20));
+    } on TimeoutException {
+      throw const AuthException(
+        'The request timed out. Check your connection and try again.',
+      );
+    } on http.ClientException {
+      throw const AuthException(
+        'Could not connect to the account service. Please try again.',
+      );
+    }
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      Object? decoded;
+      try {
+        decoded = jsonDecode(response.body);
+      } on FormatException {
+        decoded = null;
+      }
+      throw AuthException(
+        _errorMessage(
+          decoded,
+          response.statusCode,
+          failureLabel: 'Account deactivation',
+        ),
+        statusCode: response.statusCode,
+      );
+    }
+  }
+
   Future<AuthSession> selectProfile({
     required LoginChallenge challenge,
     required AuthProfile profile,
@@ -75,7 +195,9 @@ class AuthRepository {
 
   Future<Map<String, dynamic>> _post(
     String path,
-    Map<String, Object?> body,
+    Map<String, Object?> body, {
+    String failureLabel = 'Sign-in',
+  }
   ) async {
     final endpoint = ApiConfig.endpoint(path, baseUrl: _baseUrl);
 
@@ -95,7 +217,9 @@ class AuthRepository {
       throw const AuthException(
           'The request timed out. Check your connection.');
     } on http.ClientException {
-      throw const AuthException('Could not connect to the sign-in service.');
+      throw AuthException(
+        'Could not connect to the ${failureLabel.toLowerCase()} service.',
+      );
     }
 
     final Object? decoded;
@@ -105,14 +229,18 @@ class AuthRepository {
       throw AuthException(
         response.statusCode >= 200 && response.statusCode < 300
             ? 'The server returned an invalid response.'
-            : 'Sign-in failed (${response.statusCode}).',
+            : '$failureLabel failed (${response.statusCode}).',
         statusCode: response.statusCode,
       );
     }
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw AuthException(
-        _errorMessage(decoded, response.statusCode),
+        _errorMessage(
+          decoded,
+          response.statusCode,
+          failureLabel: failureLabel,
+        ),
         statusCode: response.statusCode,
       );
     }
@@ -125,7 +253,11 @@ class AuthRepository {
     return decoded;
   }
 
-  String _errorMessage(Object? response, int statusCode) {
+  String _errorMessage(
+    Object? response,
+    int statusCode, {
+    String failureLabel = 'Sign-in',
+  }) {
     if (response is Map<String, dynamic>) {
       final message = response['message'];
       if (message is String && message.isNotEmpty) return message;
@@ -134,6 +266,6 @@ class AuthRepository {
         if (messages.isNotEmpty) return messages.join(', ');
       }
     }
-    return 'Sign-in failed ($statusCode).';
+    return '$failureLabel failed ($statusCode).';
   }
 }

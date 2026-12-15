@@ -69,6 +69,7 @@ void main() {
       );
 
       expect(invoices.single.invoiceNo, 'INV-1');
+      expect(invoices.single.unitId, 'unit-1');
       expect(invoices.single.lines.single.gstAmountMinor, 900);
       expect(invoices.single.outstandingMinor, 0);
       expect(receipts.receipts.single.appliedTo.single.invoiceNo, 'INV-1');
@@ -101,8 +102,79 @@ void main() {
       );
       expect(requestCount, 0);
     });
+
+    test('loads the resident invoice document with full print details',
+        () async {
+      final client = MockClient((request) async {
+        expect(request.url.path, '/api/me/invoices/invoice-id-1/document');
+        expect(request.headers['Authorization'], 'Bearer resident-token');
+        return http.Response(jsonEncode(_invoiceDocumentJson()), 200);
+      });
+      addTearDown(client.close);
+      final repository = AccountsRepository(
+        client: client,
+        sessionStore: _SessionStore(_session()),
+        baseUrl: Uri.parse('https://api.example.com/api'),
+      );
+
+      final document = await repository.loadInvoiceDocument('invoice-id-1');
+
+      expect(document.documentNo, 'INV-1');
+      expect(document.biller.gstin, 'GSTIN-1');
+      expect(document.billedTo.email, 'owner@example.com');
+      expect(document.lines.single.glNo, '4001');
+      expect(document.lines.single.gstRatePct, 0);
+      expect(document.lines.single.totalMinor, 100000);
+      expect(document.voided, true);
+    });
   });
 }
+
+Map<String, Object?> _invoiceDocumentJson() => {
+      'kind': 'INVOICE',
+      'documentNo': 'INV-1',
+      'financialYear': '2025-26',
+      'documentDate': '2026-01-02',
+      'dueDate': '2026-01-15',
+      'biller': {
+        'name': 'JiNANAM Property',
+        'address': 'Thane, Maharashtra',
+        'gstin': 'GSTIN-1',
+        'pan': 'PAN-1',
+        'societyRegistrationNumber': 'REG-1',
+        'logoUrl': null,
+        'signatureUrl': null,
+        'signatoryName': 'R. Sharma',
+        'signatoryTitle': 'Chairman',
+      },
+      'billedTo': {
+        'name': 'Owner Name',
+        'unitLabel': 'A-101',
+        'address': null,
+        'email': 'owner@example.com',
+        'phone': '9000000000',
+      },
+      'lines': [
+        {
+          'srNo': 1,
+          'glNo': '4001',
+          'glHead': 'Maintenance',
+          'description': 'Monthly maintenance',
+          'amountMinor': 100000,
+          'gstHeadName': null,
+          'gstRatePct': 0,
+          'gstAmountMinor': 0,
+          'totalMinor': 100000,
+        }
+      ],
+      'subtotalMinor': 100000,
+      'gstTotalMinor': 0,
+      'grandTotalMinor': 100000,
+      'paidMinor': 0,
+      'balanceMinor': 100000,
+      'footer': null,
+      'voided': true,
+    };
 
 Map<String, Object?> _invoiceJson() => {
       'id': 'invoice-id-1',

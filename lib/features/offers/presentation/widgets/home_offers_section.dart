@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -7,26 +9,36 @@ import '../../data/resident_offers_models.dart';
 import '../../data/resident_offers_repository.dart';
 
 class HomeOffersSection extends StatefulWidget {
-  const HomeOffersSection({super.key});
+  const HomeOffersSection({super.key, this.repository});
+
+  final ResidentOffersRepository? repository;
 
   @override
   State<HomeOffersSection> createState() => _HomeOffersSectionState();
 }
 
 class _HomeOffersSectionState extends State<HomeOffersSection> {
-  final ResidentOffersRepository _repository = ResidentOffersRepository();
+  static const _maxVisibleOffers = 6;
+
+  late final ResidentOffersRepository _repository;
+  final PageController _pageController = PageController();
+  Timer? _autoScrollTimer;
   List<ResidentOffer> _offers = const [];
+  int _currentIndex = 0;
   bool _loading = true;
   String? _error;
 
   @override
   void initState() {
     super.initState();
+    _repository = widget.repository ?? ResidentOffersRepository();
     _loadOffers();
   }
 
   @override
   void dispose() {
+    _autoScrollTimer?.cancel();
+    _pageController.dispose();
     _repository.close();
     super.dispose();
   }
@@ -40,9 +52,10 @@ class _HomeOffersSectionState extends State<HomeOffersSection> {
       final offers = await _repository.loadActiveOffers();
       if (!mounted) return;
       setState(() {
-        _offers = offers;
+        _offers = offers.take(_maxVisibleOffers).toList(growable: false);
         _loading = false;
       });
+      _startAutoScroll();
     } on ResidentOffersException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -50,6 +63,20 @@ class _HomeOffersSectionState extends State<HomeOffersSection> {
         _loading = false;
       });
     }
+  }
+
+  void _startAutoScroll() {
+    _autoScrollTimer?.cancel();
+    if (_offers.length < 2) return;
+    _autoScrollTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (!mounted || !_pageController.hasClients) return;
+      final nextIndex = (_currentIndex + 1) % _offers.length;
+      _pageController.animateToPage(
+        nextIndex,
+        duration: const Duration(milliseconds: 450),
+        curve: Curves.easeInOut,
+      );
+    });
   }
 
   Future<void> _openOffer(ResidentOffer offer) async {
@@ -79,172 +106,117 @@ class _HomeOffersSectionState extends State<HomeOffersSection> {
 
   @override
   Widget build(BuildContext context) {
+    if (_loading || (_error == null && _offers.isEmpty)) {
+      return const SizedBox.shrink();
+    }
+
+    if (_error != null) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+        child: _OffersMessage(
+          message: _error!,
+          actionLabel: 'Retry',
+          onAction: _loadOffers,
+        ),
+      );
+    }
+
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
-          child: Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Active Offers',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.black,
-                  ),
-                ),
-              ),
-              if (!_loading && _error == null)
-                Text(
-                  '${_offers.length} active',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.grey,
-                  ),
-                ),
-            ],
-          ),
-        ),
-        if (_loading)
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 20),
-            child: LinearProgressIndicator(),
-          )
-        else if (_error != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: _OffersMessage(
-              message: _error!,
-              actionLabel: 'Retry',
-              onAction: _loadOffers,
-            ),
-          )
-        else if (_offers.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 20),
-            child: _OffersMessage(message: 'No active offers right now.'),
-          )
-        else
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Column(
-              children: [
-                for (final offer in _offers)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: _OfferCard(
-                      offer: offer,
-                      onTap: () => _openOffer(offer),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+          child: SizedBox(
+            height: 150,
+            child: PageView.builder(
+              controller: _pageController,
+              itemCount: _offers.length,
+              onPageChanged: (index) {
+                setState(() => _currentIndex = index);
+                _startAutoScroll();
+              },
+              itemBuilder: (context, index) {
+                final offer = _offers[index];
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: Material(
+                      color: AppColors.primaryTint,
+                      child: InkWell(
+                        onTap: () => _openOffer(offer),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Image.network(
+                              offer.imageUrl,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => const Center(
+                                child: Icon(
+                                  Icons.local_offer_outlined,
+                                  color: AppColors.primary,
+                                  size: 40,
+                                ),
+                              ),
+                            ),
+                            Positioned(
+                              left: 12,
+                              right: 12,
+                              bottom: 10,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 7,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.black54,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  offer.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
-              ],
+                );
+              },
+            ),
+          ),
+        ),
+        if (_offers.length > 1)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(_offers.length, (index) {
+                final isCurrent = index == _currentIndex;
+                return AnimatedContainer(
+                  key: ValueKey('offer-indicator-$index'),
+                  duration: const Duration(milliseconds: 250),
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  height: 6,
+                  width: isCurrent ? 20 : 6,
+                  decoration: BoxDecoration(
+                    color: isCurrent ? AppColors.primary : AppColors.lightGrey,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                );
+              }),
             ),
           ),
       ],
     );
-  }
-}
-
-class _OfferCard extends StatelessWidget {
-  const _OfferCard({required this.offer, required this.onTap});
-
-  final ResidentOffer offer;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.white,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.lightGrey),
-          ),
-          child: Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: SizedBox(
-                  width: 72,
-                  height: 72,
-                  child: Image.network(
-                    offer.imageUrl,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => Container(
-                      color: AppColors.primaryTint,
-                      alignment: Alignment.center,
-                      child: const Icon(
-                        Icons.local_offer_outlined,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      offer.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.black,
-                      ),
-                    ),
-                    if (offer.expiresAt != null) ...[
-                      const SizedBox(height: 5),
-                      Text(
-                        'Valid until ${_formatDate(offer.expiresAt!)}',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: AppColors.grey,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              const Icon(
-                Icons.open_in_new_rounded,
-                size: 18,
-                color: AppColors.primary,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  static String _formatDate(DateTime value) {
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    return '${months[value.month - 1]} ${value.day}, ${value.year}';
   }
 }
 

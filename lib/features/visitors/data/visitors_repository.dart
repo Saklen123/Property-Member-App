@@ -59,8 +59,8 @@ class VisitorsRepository {
     try {
       return ResidentVisitorsData(
         summary: ResidentVisitorSummary.fromJson(responses[0]),
-        logs: _parseList(responses[1], 'visitor logs',
-            ResidentVisitorLog.fromJson),
+        logs: _parseList(
+            responses[1], 'visitor logs', ResidentVisitorLog.fromJson),
         expectedVisitors: _parseList(
           responses[2],
           'expected visitors',
@@ -76,13 +76,13 @@ class VisitorsRepository {
     required String expectedName,
     required String phone,
     required String visitorType,
+    required String? subPurpose,
     required String expectedDate,
     required String? expectedTime,
-    required String vehicleNumber,
+    required String? vehicleNumber,
     required String? notes,
     required String visitorCode,
     required int guestCount,
-    required String idProof,
   }) async {
     final session = await _readResidentSession();
     final response = await _request(
@@ -93,19 +93,20 @@ class VisitorsRepository {
         'expectedName': expectedName,
         'phone': phone,
         'visitorType': visitorType,
+        'subPurpose': subPurpose,
         'expectedDate': expectedDate,
         if (expectedTime != null) 'expectedTime': expectedTime,
-        'vehicleNumber': vehicleNumber,
+        'vehicleNumber': _vehicleNumberForApi(vehicleNumber),
         if (notes != null) 'notes': notes,
         'visitorCode': visitorCode,
         'guestCount': guestCount,
-        'idProof': idProof,
       },
     );
     try {
       return ResidentExpectedVisitor.fromJson(response);
     } on FormatException catch (error) {
-      throw VisitorsException('Invalid created visitor response: ${error.message}');
+      throw VisitorsException(
+          'Invalid created visitor response: ${error.message}');
     }
   }
 
@@ -114,13 +115,13 @@ class VisitorsRepository {
     required String expectedName,
     required String phone,
     required String visitorType,
+    required String? subPurpose,
     required String expectedDate,
     required String? expectedTime,
-    required String vehicleNumber,
+    required String? vehicleNumber,
     required String? notes,
     required String visitorCode,
     required int guestCount,
-    required String idProof,
   }) async {
     final session = await _readResidentSession();
     final response = await _request(
@@ -131,20 +132,41 @@ class VisitorsRepository {
         'expectedName': expectedName,
         'phone': phone,
         'visitorType': visitorType,
+        'subPurpose': subPurpose,
         'expectedDate': expectedDate,
         'expectedTime': expectedTime,
-        'vehicleNumber': vehicleNumber,
+        'vehicleNumber': _vehicleNumberForApi(vehicleNumber),
         'notes': notes,
         'visitorCode': visitorCode,
         'guestCount': guestCount,
-        'idProof': idProof,
       },
     );
     try {
       return ResidentExpectedVisitor.fromJson(response);
     } on FormatException catch (error) {
-      throw VisitorsException('Invalid updated visitor response: ${error.message}');
+      throw VisitorsException(
+          'Invalid updated visitor response: ${error.message}');
     }
+  }
+
+  String _vehicleNumberForApi(String? value) {
+    final normalized = value?.trim();
+    return normalized == null || normalized.isEmpty ? 'NA' : normalized;
+  }
+
+  Future<void> approveVisitorRequest(String logId) =>
+      _respondToVisitorRequest(logId, 'approve');
+
+  Future<void> rejectVisitorRequest(String logId) =>
+      _respondToVisitorRequest(logId, 'reject');
+
+  Future<void> _respondToVisitorRequest(String logId, String action) async {
+    final session = await _readResidentSession();
+    await _request(
+      session,
+      'POST',
+      'me/visitors/${Uri.encodeComponent(logId)}/$action',
+    );
   }
 
   Future<Object?> _request(

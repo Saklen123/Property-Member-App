@@ -59,6 +59,22 @@ class AccountsRepository {
     }
   }
 
+  Future<ResidentAccountInvoiceDocument> loadInvoiceDocument(
+    String invoiceId,
+  ) async {
+    final value = await _request(
+      'invoices/${Uri.encodeComponent(invoiceId)}/document',
+      query: const {},
+    );
+    try {
+      return ResidentAccountInvoiceDocument.fromJson(value);
+    } on FormatException catch (error) {
+      throw AccountsException(
+        'Invalid invoice document response: ${error.message}',
+      );
+    }
+  }
+
   Future<ResidentAccountReceipts> loadReceipts({
     String? from,
     String? to,

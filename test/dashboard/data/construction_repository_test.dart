@@ -9,6 +9,22 @@ import 'package:jinanam_property_member/features/auth/data/auth_session_store.da
 
 void main() {
   group('ConstructionRepository', () {
+    test('does not prefix office and shop block names with Wing', () {
+      final office = ConstructionBlock(
+        id: 'office',
+        name: 'Office Wing',
+        status: ConstructionStatus.pending,
+      );
+      final shop = ConstructionBlock(
+        id: 'shop',
+        name: 'Wing Shop',
+        status: ConstructionStatus.pending,
+      );
+
+      expect(office.displayName, 'Office');
+      expect(shop.displayName, 'Shop');
+    });
+
     test('loads and parses construction data with resident authorization',
         () async {
       final sessionStore = _MemorySessionStore(_residentSession());
@@ -61,6 +77,28 @@ void main() {
                 'createdAt': '2025-01-02T03:04:00.000Z',
               }
             ],
+          '/api/construction/progress' => [
+              {
+                'societyId': 'society-1',
+                'wings': [
+                  {
+                    'blockId': 'block-1',
+                    'name': 'Wing A',
+                    'completionPercentage': 66.6,
+                    'completedCount': 2,
+                    'totalCount': 4,
+                  }
+                ],
+                'office': null,
+                'shop': null,
+                'myFlat': {
+                  'unitId': 'unit-1',
+                  'status': 'COMPLETED',
+                  'isRefuge': false,
+                  'completionPercentage': 100,
+                },
+              }
+            ],
           _ => throw StateError('Unexpected URL: ${request.url}'),
         };
         return http.Response(
@@ -77,7 +115,7 @@ void main() {
 
       final overview = await repository.load();
 
-      expect(requests, hasLength(4));
+      expect(requests, hasLength(5));
       expect(
         requests.map((request) => request.url.path),
         containsAll([
@@ -85,6 +123,7 @@ void main() {
           '/api/construction/units',
           '/api/construction/floors',
           '/api/construction/logs',
+          '/api/construction/progress',
         ]),
       );
       for (final request in requests) {
@@ -99,7 +138,170 @@ void main() {
       expect(overview.floors.single.percentage, 100);
       expect(overview.logs.single.title, 'Work completed');
       expect(overview.logs.single.actor, 'Site Manager');
+      final progress = overview.progress.single;
+      expect(progress.myFlat?.completionPercentage, 100);
+      expect(progress.wings.single.completionPercentage, 66.6);
+      expect(progress.wings.single.completedCount, 2);
+      expect(
+          requests
+              .singleWhere(
+                (request) => request.url.path == '/api/construction/progress',
+              )
+              .url
+              .queryParameters['unitId'],
+          'unit-1');
       client.close();
+    });
+
+    test('loads construction documents with their website fields', () async {
+      late http.Request request;
+      final client = MockClient((value) async {
+        request = value;
+        return http.Response(
+          jsonEncode([
+            {
+              'id': 'document-1',
+              'unitId': null,
+              'label': 'Building approval.pdf',
+              'fileUrl': 'https://files.example.test/approval.pdf',
+              'uploadedByName': 'Society Admin',
+              'createdAt': '2025-01-02T03:04:00.000Z',
+            }
+          ]),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      final repository = ConstructionRepository(
+        client: client,
+        sessionStore: _MemorySessionStore(_residentSession()),
+        baseUrl: Uri.parse('https://api.example.test/api'),
+      );
+
+      final documents = await repository.loadDocuments(societyAdmin: false);
+
+      expect(request.url.path, '/api/construction/documents');
+      expect(request.headers['authorization'], 'Bearer access-token');
+      expect(documents, hasLength(1));
+      expect(documents.single.label, 'Building approval.pdf');
+      expect(documents.single.uploadedByName, 'Society Admin');
+      expect(documents.single.unitId, isNull);
+      client.close();
+    });
+
+    test('downloads construction documents through the authenticated route',
+        () async {
+      late http.Request request;
+      final client = MockClient((value) async {
+        request = value;
+        return http.Response.bytes(
+          [1, 2, 3],
+          200,
+          headers: {
+            'content-type': 'application/pdf',
+            'content-disposition': 'attachment; filename="approval.pdf"',
+          },
+        );
+      });
+      final repository = ConstructionRepository(
+        client: client,
+        sessionStore: _MemorySessionStore(_residentSession()),
+        baseUrl: Uri.parse('https://api.example.test/api'),
+      );
+      final document = ConstructionDocument.fromJson({
+        'id': 'document/1',
+        'unitId': null,
+        'label': 'Building approval.pdf',
+        'fileUrl': 'https://files.example.test/approval.pdf',
+        'uploadedByName': null,
+        'createdAt': '2025-01-02T03:04:00.000Z',
+      });
+
+      final download = await repository.downloadDocument(
+        document: document,
+        societyAdmin: false,
+        inline: true,
+      );
+
+      expect(
+        request.url.path,
+        '/api/construction/documents/document%2F1/download',
+      );
+      expect(request.url.queryParameters['inline'], 'true');
+      expect(request.headers['authorization'], 'Bearer access-token');
+      expect(download.bytes, [1, 2, 3]);
+      expect(download.fileName, 'approval.pdf');
+      expect(download.contentType, 'application/pdf');
+      client.close();
+    });
+
+    test('matches unit documents to the related construction log scope', () {
+      final overview = ConstructionOverview(
+        blocks: const [],
+        units: [
+          ConstructionUnit.fromJson({
+            'id': 'unit-1',
+            'number': 'A-101',
+            'blockId': 'block-1',
+            'blockName': 'A Wing',
+            'constructionStatus': 'COMPLETED',
+            'floorId': 'floor-1',
+            'isRefuge': false,
+            'isDeleted': false,
+          }),
+          ConstructionUnit.fromJson({
+            'id': 'unit-2',
+            'number': 'A-102',
+            'blockId': 'block-1',
+            'blockName': 'A Wing',
+            'constructionStatus': 'PENDING',
+            'floorId': 'floor-1',
+            'isRefuge': false,
+            'isDeleted': false,
+          }),
+          ConstructionUnit.fromJson({
+            'id': 'unit-3',
+            'number': 'B-101',
+            'blockId': 'block-2',
+            'blockName': 'B Wing',
+            'constructionStatus': 'PENDING',
+            'floorId': 'floor-2',
+            'isRefuge': false,
+            'isDeleted': false,
+          }),
+        ],
+        floors: const [],
+        logs: const [],
+        myUnitId: null,
+        societyId: null,
+        progress: const [],
+        completionPercentage: null,
+      );
+      final documents = [
+        _constructionDocument('doc-1', 'unit-1'),
+        _constructionDocument('doc-2', 'unit-2'),
+        _constructionDocument('doc-3', 'unit-3'),
+        _constructionDocument('society-doc', null),
+      ];
+
+      expect(
+        overview
+            .documentsForLog(_constructionLog('UNIT', 'unit-1'), documents)
+            .map((document) => document.id),
+        ['doc-1'],
+      );
+      expect(
+        overview
+            .documentsForLog(_constructionLog('FLOOR', 'floor-1'), documents)
+            .map((document) => document.id),
+        ['doc-1', 'doc-2'],
+      );
+      expect(
+        overview
+            .documentsForLog(_constructionLog('BLOCK', 'block-1'), documents)
+            .map((document) => document.id),
+        ['doc-1', 'doc-2'],
+      );
     });
 
     test('does not request data for a non-resident session', () async {
@@ -134,6 +336,55 @@ void main() {
 
       expect(requestCount, 0);
       client.close();
+    });
+
+    test('loads read-only construction data for a Society Admin session',
+        () async {
+      final requests = <http.Request>[];
+      final session = _societyAdminSession();
+      final clientWithStructure = MockClient((request) async {
+        requests.add(request);
+        final response = request.url.path == '/api/construction/structure'
+            ? {
+                'blocks': [],
+                'floors': [],
+                'units': [],
+                'completionPercentage': 63.5,
+              }
+            : <Object?>[];
+        return http.Response(
+          jsonEncode(response),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      final structureRepository = ConstructionRepository(
+        client: clientWithStructure,
+        sessionStore: _MemorySessionStore(session),
+        baseUrl: Uri.parse('https://api.example.test/api'),
+      );
+
+      final overview = await structureRepository.loadForSocietyAdmin();
+
+      expect(requests, hasLength(2));
+      expect(requests.every((request) => request.method == 'GET'), isTrue);
+      expect(
+        requests.every(
+          (request) =>
+              request.headers['authorization'] == 'Bearer access-token',
+        ),
+        isTrue,
+      );
+      expect(overview.myUnitId, isNull);
+      expect(overview.completionPercentage, 63.5);
+      expect(
+        requests.map((request) => request.url.path),
+        containsAll([
+          '/api/construction/structure',
+          '/api/construction/logs',
+        ]),
+      );
+      clientWithStructure.close();
     });
 
     test('identifies the endpoint and field for malformed API data', () async {
@@ -194,6 +445,18 @@ AuthSession _residentSession() => const AuthSession(
       requiresPasswordChange: false,
     );
 
+AuthSession _societyAdminSession() => const AuthSession(
+      accessToken: 'access-token',
+      refreshToken: 'refresh-token',
+      profile: AuthProfile(
+        key: 'admin:society-1',
+        role: 'SOCIETY_ADMIN',
+        label: 'Society Admin',
+        sublabel: 'Admin',
+      ),
+      requiresPasswordChange: false,
+    );
+
 class _MemorySessionStore implements AuthSessionStore {
   _MemorySessionStore(this.session);
 
@@ -208,3 +471,23 @@ class _MemorySessionStore implements AuthSessionStore {
   @override
   Future<void> clear() async {}
 }
+
+ConstructionLog _constructionLog(String entityType, String entityId) =>
+    ConstructionLog.fromJson({
+      'id': 'log-1',
+      'entityType': entityType,
+      'entityId': entityId,
+      'field': 'constructionStatus',
+      'note': 'Progress update',
+      'createdAt': '2025-01-02T03:04:00.000Z',
+    });
+
+ConstructionDocument _constructionDocument(String id, String? unitId) =>
+    ConstructionDocument.fromJson({
+      'id': id,
+      'unitId': unitId,
+      'label': '$id.pdf',
+      'fileUrl': 'https://files.example.test/$id.pdf',
+      'uploadedByName': 'Society Admin',
+      'createdAt': '2025-01-02T03:04:00.000Z',
+    });

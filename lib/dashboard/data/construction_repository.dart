@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -34,21 +35,36 @@ class ConstructionBlock {
     required this.id,
     required this.name,
     required this.status,
+    this.completionPercentage,
+    this.completedCount,
+    this.totalCount,
   });
 
   final String id;
   final String name;
   final ConstructionStatus status;
+  final double? completionPercentage;
+  final int? completedCount;
+  final int? totalCount;
 
   String get displayName {
     final trimmedName = name.trim();
     final lowerName = trimmedName.toLowerCase();
+    print('lowerName: $lowerName');
+    final nameWithoutWing = lowerName.startsWith('wing ')
+        ? lowerName.substring(5).trim()
+        : lowerName.endsWith(' wing')
+            ? lowerName.substring(0, lowerName.length - 5).trim()
+            : lowerName;
+    if (nameWithoutWing == 'office') return 'Office';
+    if (nameWithoutWing == 'shop') return 'Shop';
     if (lowerName.startsWith('wing ')) {
       return 'Wing ${trimmedName.substring(5).trim()}';
     }
     if (lowerName.endsWith(' wing')) {
       return 'Wing ${trimmedName.substring(0, trimmedName.length - 5).trim()}';
     }
+
     return 'Wing $trimmedName';
   }
 
@@ -60,6 +76,146 @@ class ConstructionBlock {
       status: ConstructionStatus.parse(
         _requireString(json, 'constructionStatus', 'construction block'),
       ),
+      completionPercentage:
+          _optionalNumber(json, 'completionPercentage', 'construction block'),
+      completedCount:
+          _optionalInt(json, 'completedCount', 'construction block'),
+      totalCount: _optionalInt(json, 'totalCount', 'construction block'),
+    );
+  }
+}
+
+class ConstructionProgressCategory {
+  const ConstructionProgressCategory({
+    required this.completionPercentage,
+    required this.completedCount,
+    required this.totalCount,
+  });
+
+  final double completionPercentage;
+  final int completedCount;
+  final int totalCount;
+
+  factory ConstructionProgressCategory.fromJson(Object? value) {
+    final json = _requireObject(value, 'construction progress category');
+    return ConstructionProgressCategory(
+      completionPercentage: _requireNumber(
+        json,
+        'completionPercentage',
+        'construction progress category',
+      ),
+      completedCount:
+          _requireInt(json, 'completedCount', 'construction progress category'),
+      totalCount:
+          _requireInt(json, 'totalCount', 'construction progress category'),
+    );
+  }
+}
+
+class ConstructionProgressWing extends ConstructionProgressCategory {
+  const ConstructionProgressWing({
+    required this.blockId,
+    required this.name,
+    required super.completionPercentage,
+    required super.completedCount,
+    required super.totalCount,
+  });
+
+  final String blockId;
+  final String name;
+
+  factory ConstructionProgressWing.fromJson(Object? value) {
+    final json = _requireObject(value, 'construction progress wing');
+    final progress = ConstructionProgressCategory.fromJson(json);
+    return ConstructionProgressWing(
+      blockId: _requireString(json, 'blockId', 'construction progress wing'),
+      name: _requireString(json, 'name', 'construction progress wing'),
+      completionPercentage: progress.completionPercentage,
+      completedCount: progress.completedCount,
+      totalCount: progress.totalCount,
+    );
+  }
+}
+
+class ConstructionFlatProgress {
+  const ConstructionFlatProgress({
+    required this.unitId,
+    required this.status,
+    required this.isRefuge,
+    required this.completionPercentage,
+  });
+
+  final String unitId;
+  final ConstructionStatus status;
+  final bool isRefuge;
+  final double? completionPercentage;
+
+  factory ConstructionFlatProgress.fromJson(Object? value) {
+    final json = _requireObject(value, 'flat construction progress');
+    final isRefuge = json['isRefuge'];
+    if (isRefuge is! bool) {
+      throw const FormatException(
+        'Invalid "isRefuge" in flat construction progress; '
+        'expected a boolean.',
+      );
+    }
+    return ConstructionFlatProgress(
+      unitId: _requireString(json, 'unitId', 'flat construction progress'),
+      status: ConstructionStatus.parse(
+        _requireString(json, 'status', 'flat construction progress'),
+      ),
+      isRefuge: isRefuge,
+      completionPercentage: _optionalNumber(
+        json,
+        'completionPercentage',
+        'flat construction progress',
+      ),
+    );
+  }
+}
+
+class ConstructionProgress {
+  const ConstructionProgress({
+    required this.societyId,
+    required this.wings,
+    required this.office,
+    required this.shop,
+    required this.myFlat,
+  });
+
+  final String societyId;
+  final List<ConstructionProgressWing> wings;
+  final ConstructionProgressCategory? office;
+  final ConstructionProgressCategory? shop;
+  final ConstructionFlatProgress? myFlat;
+
+  factory ConstructionProgress.fromJson(Object? value) {
+    final json = _requireObject(value, 'construction progress');
+    final wings = json['wings'];
+    if (wings is! List) {
+      throw const FormatException(
+        'Invalid "wings" in construction progress; expected a list.',
+      );
+    }
+
+    final office = json['office'];
+    final shop = json['shop'];
+    final myFlat = json['myFlat'];
+    return ConstructionProgress(
+      societyId: _requireString(json, 'societyId', 'construction progress'),
+      wings: [
+        for (var index = 0; index < wings.length; index++)
+          _parseListItem(
+            wings[index],
+            'construction progress wing',
+            index,
+            ConstructionProgressWing.fromJson,
+          ),
+      ],
+      office:
+          office == null ? null : ConstructionProgressCategory.fromJson(office),
+      shop: shop == null ? null : ConstructionProgressCategory.fromJson(shop),
+      myFlat: myFlat == null ? null : ConstructionFlatProgress.fromJson(myFlat),
     );
   }
 }
@@ -175,6 +331,64 @@ class ConstructionFloor {
   }
 }
 
+class ConstructionStructure {
+  const ConstructionStructure({
+    required this.blocks,
+    required this.floors,
+    required this.units,
+    required this.completionPercentage,
+  });
+
+  final List<ConstructionBlock> blocks;
+  final List<ConstructionFloor> floors;
+  final List<ConstructionUnit> units;
+  final double completionPercentage;
+
+  factory ConstructionStructure.fromJson(Object? value) {
+    final json = _requireObject(value, 'construction structure');
+
+    List<T> parseList<T>(
+      String key,
+      String context,
+      T Function(Object?) parser,
+    ) {
+      final values = json[key];
+      if (values is! List) {
+        throw FormatException(
+          'Invalid "$key" in construction structure; expected a list.',
+        );
+      }
+      return [
+        for (var index = 0; index < values.length; index++)
+          _parseListItem(values[index], context, index, parser),
+      ];
+    }
+
+    return ConstructionStructure(
+      blocks: parseList(
+        'blocks',
+        'construction block',
+        ConstructionBlock.fromJson,
+      ),
+      floors: parseList(
+        'floors',
+        'construction floor',
+        ConstructionFloor.fromJson,
+      ),
+      units: parseList(
+        'units',
+        'construction unit',
+        ConstructionUnit.fromJson,
+      ),
+      completionPercentage: _requireNumber(
+        json,
+        'completionPercentage',
+        'construction structure',
+      ),
+    );
+  }
+}
+
 class ConstructionLog {
   const ConstructionLog({
     required this.id,
@@ -256,6 +470,69 @@ class ConstructionException implements Exception {
   String toString() => message;
 }
 
+class ConstructionDocument {
+  const ConstructionDocument({
+    required this.id,
+    required this.unitId,
+    required this.label,
+    required this.fileUrl,
+    required this.uploadedByName,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String? unitId;
+  final String label;
+  final String fileUrl;
+  final String? uploadedByName;
+  final DateTime createdAt;
+
+  factory ConstructionDocument.fromJson(Object? value) {
+    final json = _requireObject(value, 'construction document');
+    final unitId = json['unitId'];
+    final uploadedByName = json['uploadedByName'];
+    if (unitId != null && unitId is! String) {
+      throw const FormatException(
+        'Invalid "unitId" in construction document; expected a string or null.',
+      );
+    }
+    if (uploadedByName != null && uploadedByName is! String) {
+      throw const FormatException(
+        'Invalid "uploadedByName" in construction document; '
+        'expected a string or null.',
+      );
+    }
+    final createdAtValue =
+        _requireString(json, 'createdAt', 'construction document');
+    final createdAt = DateTime.tryParse(createdAtValue);
+    if (createdAt == null) {
+      throw const FormatException(
+        'Invalid "createdAt" in construction document; expected a date.',
+      );
+    }
+    return ConstructionDocument(
+      id: _requireString(json, 'id', 'construction document'),
+      unitId: unitId as String?,
+      label: _requireString(json, 'label', 'construction document'),
+      fileUrl: _requireString(json, 'fileUrl', 'construction document'),
+      uploadedByName: uploadedByName as String?,
+      createdAt: createdAt,
+    );
+  }
+}
+
+class ConstructionDocumentDownload {
+  const ConstructionDocumentDownload({
+    required this.bytes,
+    required this.fileName,
+    required this.contentType,
+  });
+
+  final Uint8List bytes;
+  final String fileName;
+  final String contentType;
+}
+
 class ConstructionOverview {
   const ConstructionOverview({
     required this.blocks,
@@ -263,6 +540,9 @@ class ConstructionOverview {
     required this.floors,
     required this.logs,
     required this.myUnitId,
+    required this.societyId,
+    required this.progress,
+    required this.completionPercentage,
   });
 
   final List<ConstructionBlock> blocks;
@@ -270,6 +550,35 @@ class ConstructionOverview {
   final List<ConstructionFloor> floors;
   final List<ConstructionLog> logs;
   final String? myUnitId;
+  final String? societyId;
+  final List<ConstructionProgress> progress;
+  final double? completionPercentage;
+
+  List<ConstructionDocument> documentsForLog(
+    ConstructionLog log,
+    List<ConstructionDocument> documents,
+  ) {
+    final unitIds = switch (log.entityType) {
+      'UNIT' => <String>{log.entityId},
+      'FLOOR' => {
+          for (final unit in units)
+            if (unit.floorId == log.entityId) unit.id,
+        },
+      'BLOCK' => {
+          for (final unit in units)
+            if (unit.blockId == log.entityId) unit.id,
+        },
+      _ => <String>{},
+    };
+    if (unitIds.isEmpty) return const [];
+
+    return documents
+        .where(
+          (document) =>
+              document.unitId != null && unitIds.contains(document.unitId),
+        )
+        .toList(growable: false);
+  }
 }
 
 class ConstructionRepository {
@@ -287,11 +596,44 @@ class ConstructionRepository {
   final AuthSessionStore _sessionStore;
   final Uri _baseUrl;
 
-  Future<ConstructionOverview> load() async {
+  Future<ConstructionOverview> load() => _load(societyAdmin: false);
+
+  Future<ConstructionOverview> loadForSocietyAdmin() =>
+      _load(societyAdmin: true);
+
+  Future<ConstructionOverview> _load({required bool societyAdmin}) async {
     final session = await _readSession();
-    if (session.profile.family != AuthRoleFamily.resident) {
-      throw const ConstructionException(
-        'Construction updates are available to resident accounts only.',
+    _validateSessionRole(session, societyAdmin: societyAdmin);
+
+    if (societyAdmin) {
+      late ConstructionStructure structure;
+      late List<ConstructionLog> logs;
+      await Future.wait<void>([
+        _getObject(
+          'construction/structure',
+          session.accessToken,
+          ConstructionStructure.fromJson,
+        ).then<void>((value) {
+          structure = value;
+        }),
+        _getList(
+          'construction/logs',
+          session.accessToken,
+          ConstructionLog.fromJson,
+        ).then<void>((value) {
+          logs = value;
+        }),
+      ]);
+
+      return ConstructionOverview(
+        blocks: structure.blocks,
+        units: structure.units,
+        floors: structure.floors,
+        logs: logs,
+        myUnitId: null,
+        societyId: session.profile.societyId,
+        progress: const [],
+        completionPercentage: structure.completionPercentage,
       );
     }
 
@@ -299,6 +641,7 @@ class ConstructionRepository {
     late List<ConstructionUnit> units;
     late List<ConstructionFloor> floors;
     late List<ConstructionLog> logs;
+    late List<ConstructionProgress> progress;
 
     await Future.wait<void>([
       _getList(
@@ -329,6 +672,16 @@ class ConstructionRepository {
       ).then<void>((value) {
         logs = value;
       }),
+      _getList(
+        'construction/progress',
+        session.accessToken,
+        ConstructionProgress.fromJson,
+        queryParameters: session.profile.unitId == null
+            ? null
+            : {'unitId': session.profile.unitId!},
+      ).then<void>((value) {
+        progress = value;
+      }),
     ]);
 
     return ConstructionOverview(
@@ -336,7 +689,82 @@ class ConstructionRepository {
       units: units,
       floors: floors,
       logs: logs,
-      myUnitId: session.profile.unitId,
+      myUnitId: societyAdmin ? null : session.profile.unitId,
+      societyId: session.profile.societyId,
+      progress: progress,
+      completionPercentage: null,
+    );
+  }
+
+  Future<List<ConstructionDocument>> loadDocuments({
+    required bool societyAdmin,
+  }) async {
+    final session = await _readSession();
+    _validateSessionRole(session, societyAdmin: societyAdmin);
+    return _getList(
+      'construction/documents',
+      session.accessToken,
+      ConstructionDocument.fromJson,
+      errorContext: 'construction documents',
+    );
+  }
+
+  Future<ConstructionDocumentDownload> downloadDocument({
+    required ConstructionDocument document,
+    required bool societyAdmin,
+    bool inline = false,
+  }) async {
+    final session = await _readSession();
+    _validateSessionRole(session, societyAdmin: societyAdmin);
+    final uri = ApiConfig.endpoint(
+      'construction/documents/${Uri.encodeComponent(document.id)}/download',
+      baseUrl: _baseUrl,
+    ).replace(queryParameters: {'inline': inline.toString()});
+    final request = http.Request('GET', uri)
+      ..headers.addAll({
+        'Accept': '*/*',
+        'Authorization': 'Bearer ${session.accessToken}',
+      });
+
+    late final http.Response response;
+    try {
+      response = await http.Response.fromStream(
+        await _client.send(request).timeout(const Duration(seconds: 45)),
+      );
+    } on TimeoutException {
+      throw const ConstructionException(
+        'The document download timed out. Please try again.',
+      );
+    } on http.ClientException {
+      throw const ConstructionException(
+        'Could not download the construction document. Check your connection.',
+      );
+    }
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      Object? decoded;
+      try {
+        decoded = jsonDecode(response.body);
+      } on FormatException {
+        decoded = null;
+      }
+      throw ConstructionException(
+        _errorMessage(
+          decoded,
+          response.statusCode,
+          fallback: 'Could not download construction document',
+        ),
+      );
+    }
+
+    return ConstructionDocumentDownload(
+      bytes: response.bodyBytes,
+      fileName: _fileNameFromHeaders(
+        response.headers['content-disposition'],
+        document.label,
+      ),
+      contentType:
+          response.headers['content-type'] ?? 'application/octet-stream',
     );
   }
 
@@ -344,12 +772,79 @@ class ConstructionRepository {
     if (_ownsClient) _client.close();
   }
 
+  void _validateSessionRole(
+    AuthSession session, {
+    required bool societyAdmin,
+  }) {
+    if (societyAdmin) {
+      if (session.profile.role != 'SOCIETY_ADMIN') {
+        throw const ConstructionException(
+          'Construction updates are available to Society Admin accounts only.',
+        );
+      }
+    } else if (session.profile.family != AuthRoleFamily.resident) {
+      throw const ConstructionException(
+        'Construction updates are available to resident accounts only.',
+      );
+    }
+  }
+
   Future<List<T>> _getList<T>(
     String path,
     String token,
-    T Function(Object?) parseItem,
-  ) async {
-    final endpoint = ApiConfig.endpoint(path, baseUrl: _baseUrl);
+    T Function(Object?) parseItem, {
+    String errorContext = 'construction updates',
+    Map<String, String>? queryParameters,
+  }) async {
+    final decoded = await _getJson(
+      path,
+      token,
+      errorContext: errorContext,
+      queryParameters: queryParameters,
+    );
+    if (decoded is! List) {
+      throw const ConstructionException(
+        'The server returned an invalid construction response.',
+      );
+    }
+
+    final items = <T>[];
+    for (var index = 0; index < decoded.length; index++) {
+      try {
+        items.add(parseItem(decoded[index]));
+      } on FormatException catch (error) {
+        throw ConstructionException(
+          'Invalid $path response at item ${index + 1}: ${error.message}',
+        );
+      }
+    }
+    return items;
+  }
+
+  Future<T> _getObject<T>(
+    String path,
+    String token,
+    T Function(Object?) parseObject, {
+    String errorContext = 'construction updates',
+  }) async {
+    final decoded = await _getJson(path, token, errorContext: errorContext);
+    try {
+      return parseObject(decoded);
+    } on FormatException catch (error) {
+      throw ConstructionException('Invalid $path response: ${error.message}');
+    }
+  }
+
+  Future<Object?> _getJson(
+    String path,
+    String token, {
+    required String errorContext,
+    Map<String, String>? queryParameters,
+  }) async {
+    var endpoint = ApiConfig.endpoint(path, baseUrl: _baseUrl);
+    if (queryParameters != null) {
+      endpoint = endpoint.replace(queryParameters: queryParameters);
+    }
     late final http.Response response;
 
     try {
@@ -377,30 +872,20 @@ class ConstructionRepository {
       throw ConstructionException(
         response.statusCode >= 200 && response.statusCode < 300
             ? 'The server returned an invalid construction response.'
-            : 'Could not load construction updates (${response.statusCode}).',
+            : 'Could not load $errorContext (${response.statusCode}).',
       );
     }
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw ConstructionException(_errorMessage(decoded, response.statusCode));
-    }
-    if (decoded is! List) {
-      throw const ConstructionException(
-        'The server returned an invalid construction response.',
+      throw ConstructionException(
+        _errorMessage(
+          decoded,
+          response.statusCode,
+          fallback: 'Could not load $errorContext',
+        ),
       );
     }
-
-    final items = <T>[];
-    for (var index = 0; index < decoded.length; index++) {
-      try {
-        items.add(parseItem(decoded[index]));
-      } on FormatException catch (error) {
-        throw ConstructionException(
-          'Invalid $path response at item ${index + 1}: ${error.message}',
-        );
-      }
-    }
-    return items;
+    return decoded;
   }
 
   Future<AuthSession> _readSession() async {
@@ -417,7 +902,11 @@ class ConstructionRepository {
     }
   }
 
-  String _errorMessage(Object? response, int statusCode) {
+  String _errorMessage(
+    Object? response,
+    int statusCode, {
+    String fallback = 'Could not load construction updates',
+  }) {
     if (response is Map<String, dynamic>) {
       final message = response['message'];
       if (message is String && message.isNotEmpty) return message;
@@ -426,7 +915,17 @@ class ConstructionRepository {
         if (messages.isNotEmpty) return messages.join(', ');
       }
     }
-    return 'Could not load construction updates ($statusCode).';
+    return '$fallback ($statusCode).';
+  }
+
+  String _fileNameFromHeaders(String? disposition, String fallback) {
+    if (disposition == null) return fallback;
+    final match = RegExp(
+      'filename="?([^";]+)"?',
+      caseSensitive: false,
+    ).firstMatch(disposition);
+    final fileName = match?.group(1)?.trim();
+    return fileName == null || fileName.isEmpty ? fallback : fileName;
   }
 }
 
@@ -449,4 +948,46 @@ int _requireInt(Map<String, dynamic> json, String key, String context) {
   final value = json[key];
   if (value is int) return value;
   throw FormatException('Invalid "$key" in $context; expected an integer.');
+}
+
+double _requireNumber(
+  Map<String, dynamic> json,
+  String key,
+  String context,
+) {
+  final value = json[key];
+  if (value is num && value.isFinite) return value.toDouble();
+  throw FormatException('Invalid "$key" in $context; expected a number.');
+}
+
+double? _optionalNumber(
+  Map<String, dynamic> json,
+  String key,
+  String context,
+) {
+  final value = json[key];
+  if (value == null) return null;
+  if (value is num && value.isFinite) return value.toDouble();
+  throw FormatException('Invalid "$key" in $context; expected a number.');
+}
+
+int? _optionalInt(Map<String, dynamic> json, String key, String context) {
+  final value = json[key];
+  if (value == null || value is int) return value as int?;
+  throw FormatException('Invalid "$key" in $context; expected an integer.');
+}
+
+T _parseListItem<T>(
+  Object? value,
+  String context,
+  int index,
+  T Function(Object?) parser,
+) {
+  try {
+    return parser(value);
+  } on FormatException catch (error) {
+    throw FormatException(
+      'Invalid $context at item ${index + 1}: ${error.message}',
+    );
+  }
 }

@@ -38,15 +38,15 @@ class SignupChoicePage extends StatelessWidget {
                     Row(
                       children: [
                         Container(
-                          height: 38,
-                          width: 38,
-                          padding: const EdgeInsets.all(6),
+                          height: 40,
+                          width: 40,
+                          padding: const EdgeInsets.all(3),
                           decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(10),
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(12),
                           ),
                           child: Image.asset(
-                            'assets/logo.png',
+                            'assets/jinanam_property_logo.png',
                             fit: BoxFit.contain,
                             errorBuilder: (_, __, ___) => const Icon(
                               Icons.apartment_rounded,

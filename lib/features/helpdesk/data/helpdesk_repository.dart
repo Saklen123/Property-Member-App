@@ -90,6 +90,38 @@ class HelpdeskAttachment {
       };
 }
 
+class HelpdeskMessageReadReceipt {
+  const HelpdeskMessageReadReceipt({
+    required this.userId,
+    required this.userName,
+    required this.readAt,
+    this.userRole,
+  });
+
+  final String userId;
+  final String userName;
+  final String? userRole;
+  final DateTime readAt;
+
+  factory HelpdeskMessageReadReceipt.fromJson(Object? value) {
+    final json = _requireObject(value, 'HelpDesk read receipt');
+    final readAtValue = _requireString(json, 'readAt', 'HelpDesk read receipt');
+    final readAt = DateTime.tryParse(readAtValue);
+    if (readAt == null) {
+      throw const FormatException(
+        'Invalid "readAt" in HelpDesk read receipt.',
+      );
+    }
+
+    return HelpdeskMessageReadReceipt(
+      userId: _requireString(json, 'userId', 'HelpDesk read receipt'),
+      userName: _requireString(json, 'userName', 'HelpDesk read receipt'),
+      userRole: _optionalString(json, 'userRole', 'HelpDesk read receipt'),
+      readAt: readAt,
+    );
+  }
+}
+
 class HelpdeskEvent {
   const HelpdeskEvent({
     required this.id,
@@ -98,12 +130,24 @@ class HelpdeskEvent {
     required this.actor,
     required this.createdAt,
     required this.attachments,
+    this.byUserId,
+    this.actorRole,
+    this.readBy = const [],
+    this.before,
+    this.after,
+    this.audience = 'RESIDENT',
   });
 
   final String id;
   final String eventType;
+  final String? byUserId;
   final String? note;
   final String? actor;
+  final String? actorRole;
+  final List<HelpdeskMessageReadReceipt> readBy;
+  final String? before;
+  final String? after;
+  final String audience;
   final DateTime createdAt;
   final List<HelpdeskAttachment> attachments;
 
@@ -113,6 +157,12 @@ class HelpdeskEvent {
     if (rawAttachments != null && rawAttachments is! List) {
       throw const FormatException(
         'Invalid "attachments" in HelpDesk event.',
+      );
+    }
+    final rawReadBy = json['readBy'];
+    if (rawReadBy != null && rawReadBy is! List) {
+      throw const FormatException(
+        'Invalid "readBy" in HelpDesk event.',
       );
     }
     final createdAtValue = _requireString(json, 'createdAt', 'HelpDesk event');
@@ -125,8 +175,17 @@ class HelpdeskEvent {
     return HelpdeskEvent(
       id: _requireString(json, 'id', 'HelpDesk event'),
       eventType: _requireString(json, 'eventType', 'HelpDesk event'),
+      byUserId: _optionalString(json, 'byUserId', 'HelpDesk event'),
       note: _optionalString(json, 'note', 'HelpDesk event'),
       actor: _optionalString(json, 'byName', 'HelpDesk event'),
+      actorRole: _optionalString(json, 'byRole', 'HelpDesk event'),
+      readBy: (rawReadBy as List? ?? const [])
+          .map(HelpdeskMessageReadReceipt.fromJson)
+          .toList(growable: false),
+      before: _optionalString(json, 'before', 'HelpDesk event'),
+      after: _optionalString(json, 'after', 'HelpDesk event'),
+      audience:
+          _optionalString(json, 'audience', 'HelpDesk event') ?? 'RESIDENT',
       createdAt: createdAt,
       attachments: (rawAttachments as List? ?? const [])
           .map(HelpdeskAttachment.fromJson)
@@ -157,6 +216,13 @@ class HelpdeskTicket {
     required this.feedbackRating,
     required this.feedbackComment,
     required this.events,
+    this.raisedByName,
+    this.raisedByRole,
+    this.closedByName,
+    this.servicedByName,
+    this.supervisedByName,
+    this.assetInvolved,
+    this.natureType,
   });
 
   final String id;
@@ -179,6 +245,13 @@ class HelpdeskTicket {
   final int? feedbackRating;
   final String? feedbackComment;
   final List<HelpdeskEvent> events;
+  final String? raisedByName;
+  final String? raisedByRole;
+  final String? closedByName;
+  final String? servicedByName;
+  final String? supervisedByName;
+  final String? assetInvolved;
+  final String? natureType;
 
   factory HelpdeskTicket.fromJson(Object? value) {
     final json = _requireObject(value, 'HelpDesk ticket');
@@ -245,6 +318,15 @@ class HelpdeskTicket {
       events: (rawEvents as List? ?? const [])
           .map(HelpdeskEvent.fromJson)
           .toList(growable: false),
+      raisedByName: _optionalString(json, 'raisedByName', 'HelpDesk ticket'),
+      raisedByRole: _optionalString(json, 'raisedByRole', 'HelpDesk ticket'),
+      closedByName: _optionalString(json, 'closedByName', 'HelpDesk ticket'),
+      servicedByName:
+          _optionalString(json, 'servicedByName', 'HelpDesk ticket'),
+      supervisedByName:
+          _optionalString(json, 'supervisedByName', 'HelpDesk ticket'),
+      assetInvolved: _optionalString(json, 'assetInvolved', 'HelpDesk ticket'),
+      natureType: _optionalString(json, 'natureType', 'HelpDesk ticket'),
     );
   }
 }
@@ -301,6 +383,162 @@ class HelpdeskRepository {
         'Invalid helpdesk/tickets/mine/$id response: ${error.message}',
       );
     }
+  }
+
+  Future<List<HelpdeskCategory>> loadAdminCategories() async {
+    final response = await _adminRequest('GET', 'helpdesk/categories');
+    return _parseList(
+      response,
+      'helpdesk/categories',
+      HelpdeskCategory.fromJson,
+    );
+  }
+
+  Future<List<HelpdeskTicket>> loadAdminTickets(String status) async {
+    if (status != 'OPEN' && status != 'CLOSED') {
+      throw const HelpdeskException('Ticket status must be OPEN or CLOSED.');
+    }
+    final response = await _adminRequest(
+      'GET',
+      'helpdesk/tickets?status=$status',
+    );
+    return _parseList(
+      response,
+      'helpdesk/tickets',
+      HelpdeskTicket.fromJson,
+    );
+  }
+
+  Future<HelpdeskTicket> loadAdminTicket(String id) async {
+    final response = await _adminRequest('GET', 'helpdesk/tickets/$id');
+    try {
+      return HelpdeskTicket.fromJson(response);
+    } on FormatException catch (error) {
+      throw HelpdeskException(
+        'Invalid helpdesk/tickets/$id response: ${error.message}',
+      );
+    }
+  }
+
+  Future<String> currentAdminUserId() async {
+    final session = await _readSocietyAdminSession();
+    final parts = session.accessToken.split('.');
+    if (parts.length == 3) {
+      try {
+        final payload = jsonDecode(
+          utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))),
+        );
+        if (payload is Map<String, dynamic> &&
+            payload['sub'] is String &&
+            (payload['sub'] as String).isNotEmpty) {
+          return payload['sub'] as String;
+        }
+      } on FormatException {
+        // Report a missing subject with the same explicit error below.
+      } on RangeError {
+        // Report a missing subject with the same explicit error below.
+      }
+    }
+    throw const HelpdeskException(
+      'Could not identify the signed-in Society Admin for chat messages.',
+    );
+  }
+
+  Future<void> createAdminTicket({
+    required String requestType,
+    required String categoryId,
+    required String description,
+    required bool isUrgent,
+    String? unitId,
+    String? subCategory,
+    String? preferredServiceDate,
+    String? serviceTime,
+    List<String> attachmentUrls = const [],
+  }) async {
+    if (requestType == 'PERSONAL' && unitId == null) {
+      throw const HelpdeskException(
+        'Select a unit for a personal request.',
+      );
+    }
+    if (requestType != 'PERSONAL' && requestType != 'COMMUNITY') {
+      throw const HelpdeskException(
+        'Request type must be PERSONAL or COMMUNITY.',
+      );
+    }
+    await _adminRequest(
+      'POST',
+      'helpdesk/tickets',
+      body: {
+        'requestType': requestType,
+        'categoryId': categoryId,
+        if (requestType == 'PERSONAL') 'unitId': unitId,
+        'description': description,
+        'isUrgent': isUrgent,
+        if (subCategory != null && subCategory.isNotEmpty)
+          'subCategory': subCategory,
+        if (preferredServiceDate != null)
+          'preferredServiceDate': preferredServiceDate,
+        if (serviceTime != null) 'serviceTime': serviceTime,
+        if (attachmentUrls.isNotEmpty) 'attachmentUrls': attachmentUrls,
+      },
+    );
+  }
+
+  Future<void> updateAdminTicketFields({
+    required String id,
+    required String categoryId,
+    required String description,
+    required bool isUrgent,
+    String? subCategory,
+    String? preferredServiceDate,
+    String? serviceTime,
+  }) async {
+    await _adminRequest(
+      'PATCH',
+      'helpdesk/tickets/$id/fields',
+      body: {
+        'categoryId': categoryId,
+        'description': description,
+        'isUrgent': isUrgent,
+        'subCategory': subCategory,
+        'preferredServiceDate': preferredServiceDate,
+        'serviceTime': serviceTime,
+      },
+    );
+  }
+
+  Future<void> updateAdminTicketStatus({
+    required String id,
+    required String status,
+    String? note,
+  }) async {
+    await _adminRequest(
+      'PATCH',
+      'helpdesk/tickets/$id/status',
+      body: {
+        'status': status,
+        if (note != null && note.isNotEmpty) 'note': note,
+      },
+    );
+  }
+
+  Future<void> addAdminComment({
+    required String id,
+    required String note,
+    required String audience,
+  }) async {
+    if (audience != 'RESIDENT' && audience != 'ADMIN_INTERNAL') {
+      throw const HelpdeskException('Select a valid message audience.');
+    }
+    await _adminRequest(
+      'POST',
+      'helpdesk/tickets/$id/comments',
+      body: {'note': note, 'audience': audience},
+    );
+  }
+
+  Future<void> markAdminMessagesRead(String id) async {
+    await _adminRequest('POST', 'helpdesk/tickets/$id/messages/read');
   }
 
   Future<void> createTicket({
@@ -390,6 +628,18 @@ class HelpdeskRepository {
 
   Future<HelpdeskAttachment> uploadAttachment(PlatformFile file) async {
     final session = await _readResidentSession();
+    return _uploadAttachment(file, session);
+  }
+
+  Future<HelpdeskAttachment> uploadAdminAttachment(PlatformFile file) async {
+    final session = await _readSocietyAdminSession();
+    return _uploadAttachment(file, session);
+  }
+
+  Future<HelpdeskAttachment> _uploadAttachment(
+    PlatformFile file,
+    AuthSession session,
+  ) async {
     try {
       final fileSize = await file.length();
       if (fileSize == null) {
@@ -486,6 +736,23 @@ class HelpdeskRepository {
     return _sendRequest(request);
   }
 
+  Future<Object?> _adminRequest(
+    String method,
+    String path, {
+    Map<String, Object?>? body,
+  }) async {
+    final session = await _readSocietyAdminSession();
+    final request = http.Request(
+      method,
+      ApiConfig.endpoint(path, baseUrl: _baseUrl),
+    )..headers.addAll(_headers(session.accessToken));
+    if (body != null) {
+      request.headers['Content-Type'] = 'application/json';
+      request.body = jsonEncode(body);
+    }
+    return _sendRequest(request);
+  }
+
   Future<Object?> _sendRequest(http.BaseRequest request) async {
     late final http.Response response;
     try {
@@ -552,6 +819,25 @@ class HelpdeskRepository {
       if (session.profile.family != AuthRoleFamily.resident) {
         throw const HelpdeskException(
           'HelpDesk is available to resident accounts only.',
+        );
+      }
+      return session;
+    } on AuthException catch (error) {
+      throw HelpdeskException(error.message);
+    }
+  }
+
+  Future<AuthSession> _readSocietyAdminSession() async {
+    try {
+      final session = await _sessionStore.read();
+      if (session == null) {
+        throw const HelpdeskException(
+          'Your session has expired. Please sign in again.',
+        );
+      }
+      if (session.profile.role != 'SOCIETY_ADMIN') {
+        throw const HelpdeskException(
+          'Society Admin access is required for HelpDesk management.',
         );
       }
       return session;

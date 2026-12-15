@@ -5,7 +5,12 @@ import '../../data/amenity_event_models.dart';
 import '../../data/amenity_event_repository.dart';
 
 class ResidentAmenityEventPage extends StatefulWidget {
-  const ResidentAmenityEventPage({super.key});
+  const ResidentAmenityEventPage({
+    super.key,
+    this.repository,
+  });
+
+  final ResidentAmenityEventRepository? repository;
 
   @override
   State<ResidentAmenityEventPage> createState() =>
@@ -14,8 +19,7 @@ class ResidentAmenityEventPage extends StatefulWidget {
 
 class _ResidentAmenityEventPageState extends State<ResidentAmenityEventPage>
     with SingleTickerProviderStateMixin {
-  final ResidentAmenityEventRepository _repository =
-      ResidentAmenityEventRepository();
+  late final ResidentAmenityEventRepository _repository;
   late final TabController _tabController;
 
   bool _loading = true;
@@ -41,6 +45,7 @@ class _ResidentAmenityEventPageState extends State<ResidentAmenityEventPage>
   @override
   void initState() {
     super.initState();
+    _repository = widget.repository ?? ResidentAmenityEventRepository();
     _tabController = TabController(length: 2, vsync: this)
       ..addListener(() {
         if (mounted) setState(() {});
@@ -254,11 +259,8 @@ class _ResidentAmenityEventPageState extends State<ResidentAmenityEventPage>
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
                     children: [
-                      _bookingDetailRow('Booking ID', booking.id),
                       _bookingDetailRow('Amenity', booking.amenityName),
-                      _bookingDetailRow('Amenity ID', booking.amenityId),
                       _bookingDetailRow('Unit', booking.unitLabel),
-                      _bookingDetailRow('Unit ID', booking.unitId),
                       _bookingDetailRow('Date', _formatDate(booking.startsAt)),
                       _bookingDetailRow(
                         'Start time',
@@ -508,6 +510,7 @@ class _ResidentAmenityEventPageState extends State<ResidentAmenityEventPage>
   }
 
   Widget _buildHeader() {
+    final canPop = ModalRoute.of(context)?.canPop ?? false;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(22, 16, 22, 0),
@@ -523,6 +526,12 @@ class _ResidentAmenityEventPageState extends State<ResidentAmenityEventPage>
         children: [
           Row(
             children: [
+              if (canPop)
+                IconButton(
+                  tooltip: 'Back',
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  icon: const Icon(Icons.arrow_back_rounded),
+                ),
               const Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

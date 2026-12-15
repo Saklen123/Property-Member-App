@@ -72,6 +72,7 @@ class _ResidentUnitSwitcherPageState extends State<ResidentUnitSwitcherPage> {
       towerName: unit.blockName?.trim().isNotEmpty == true
           ? unit.blockName!.trim()
           : unit.societyName,
+      category: unit.unitCategory ?? 'FLAT',
     );
   }
 

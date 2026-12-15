@@ -27,18 +27,12 @@ class AnnouncementAttachment {
     final json = _requireObject(value, 'announcement attachment');
     final url = _requireString(json, 'url', 'announcement attachment');
     final fileName = _optionalString(json, 'fileName') ?? _nameFromUrl(url);
-    final rawFileSize = json['fileSize'];
-    if (rawFileSize != null && rawFileSize is! num) {
-      throw const FormatException(
-        'Invalid "fileSize" in announcement attachment.',
-      );
-    }
     return AnnouncementAttachment(
       url: url,
       fileName: fileName,
       originalName: _optionalString(json, 'originalName') ?? fileName,
       mimeType: _optionalString(json, 'mimeType') ?? 'application/octet-stream',
-      fileSize: (rawFileSize as num?)?.toInt() ?? 0,
+      fileSize: _parseFileSize(json['fileSize']),
     );
   }
 
@@ -354,6 +348,23 @@ String? _optionalString(Map<String, dynamic> json, String key) {
   final value = json[key];
   if (value == null || value is String) return value as String?;
   throw FormatException('Invalid "$key"; expected a string or null.');
+}
+
+int _parseFileSize(Object? value) {
+  if (value == null) return 0;
+  if (value is int) return value;
+  if (value is num &&
+      value.isFinite &&
+      value == value.truncateToDouble()) {
+    return value.toInt();
+  }
+  if (value is String) {
+    final parsed = int.tryParse(value);
+    if (parsed != null) return parsed;
+  }
+  throw const FormatException(
+    'Invalid "fileSize" in announcement attachment; expected an integer.',
+  );
 }
 
 DateTime _requireDateTime(

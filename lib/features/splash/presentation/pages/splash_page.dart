@@ -61,12 +61,16 @@ class _SplashPageState extends State<SplashPage>
     try {
       final session = await SecureAuthSessionStore().read();
       if (!mounted) return;
-      final route = switch (session?.profile.family) {
-        AuthRoleFamily.resident => AppRoutes.dashboard,
-        AuthRoleFamily.admin => AppRoutes.adminPending,
-        AuthRoleFamily.enquiry => AppRoutes.enquiryDashboard,
-        _ => AppRoutes.login,
-      };
+      final profile = session?.profile;
+      final route = profile?.role == 'SOCIETY_ADMIN'
+          ? AppRoutes.societyAdmin
+          : switch (profile?.family) {
+              AuthRoleFamily.resident => AppRoutes.dashboard,
+              AuthRoleFamily.admin => AppRoutes.adminPending,
+              AuthRoleFamily.security => AppRoutes.guard,
+              AuthRoleFamily.enquiry => AppRoutes.enquiryDashboard,
+              _ => AppRoutes.login,
+            };
       Navigator.pushReplacementNamed(context, route);
     } on AuthException catch (error) {
       if (!mounted) return;
@@ -87,106 +91,112 @@ class _SplashPageState extends State<SplashPage>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: Colors.white,
       body: SafeArea(
-        child: Stack(
-          children: [
-            // ============ CENTERED LOGO + SLOGAN ============
-            Center(
-              child: Column(
+        child: Center(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final logoSize =
+                  (constraints.maxWidth - 48).clamp(200.0, 320.0).toDouble();
+              return Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Logo
                   FadeTransition(
                     opacity: _fade,
                     child: ScaleTransition(
                       scale: _scale,
-                      child: Image.asset(
-                        'assets/logo.png',
-                        height: 260,
-                        width: 260,
-                        fit: BoxFit.contain,
-                        errorBuilder: (context, error, stack) => const Icon(
-                          Icons.apartment_rounded,
-                          color: AppColors.primary,
-                          size: 160,
+                      child: Container(
+                        width: logoSize,
+                        height: logoSize,
+                        padding: const EdgeInsets.all(18),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          border: Border.all(
+                            color: const Color(0xFFDCE4EF),
+                          ),
+                          borderRadius: BorderRadius.circular(38),
+                        ),
+                        child: Image.asset(
+                          'assets/jinanam_property_logo.png',
+                          fit: BoxFit.contain,
+                          errorBuilder: (context, error, stack) => const Icon(
+                            Icons.apartment_rounded,
+                            color: AppColors.primary,
+                            size: 150,
+                          ),
                         ),
                       ),
                     ),
                   ),
-
-                  const SizedBox(height: 32),
-
-                  // Slogan block
+                  const SizedBox(height: 18),
                   SlideTransition(
                     position: _slide,
                     child: FadeTransition(
                       opacity: _fade,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 40),
-                        child: Column(
-                          children: [
-                            // Thin divider
-                            Container(
-                              height: 1,
-                              width: 48,
-                              color: AppColors.lightGrey,
+                      child: Column(
+                        children: [
+                          Text(
+                            'JiNANAM',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: const Color(0xFF082D66),
+                              fontSize: logoSize * 0.125,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: logoSize * 0.018,
                             ),
-                            const SizedBox(height: 18),
-                            const Text(
-                              'Your home, your space,\nyour peace of mind.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 14.5,
-                                color: AppColors.grey,
-                                height: 1.6,
-                                letterSpacing: 0.3,
-                                fontStyle: FontStyle.italic,
-                                fontWeight: FontWeight.w500,
-                              ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'PROPERTY',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: const Color(0xFF082D66),
+                              fontSize: logoSize * 0.055,
+                              fontWeight: FontWeight.w400,
+                              letterSpacing: logoSize * 0.035,
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
+                  const SizedBox(height: 34),
+                  FadeTransition(
+                    opacity: _fade,
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _BrandDot(color: Color(0xFFE31824)),
+                        SizedBox(width: 16),
+                        _BrandDot(color: Color(0xFFFFB516)),
+                        SizedBox(width: 16),
+                        _BrandDot(color: Color(0xFF0A8138)),
+                      ],
+                    ),
+                  ),
                 ],
-              ),
-            ),
-
-            // ============ BOTTOM LOADER + FOOTER ============
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 32,
-              child: FadeTransition(
-                opacity: _fade,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const SizedBox(
-                      height: 22,
-                      width: 22,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.2,
-                        valueColor: AlwaysStoppedAnimation(AppColors.primary),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      '© 2026 JiNANAM',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: AppColors.grey.withOpacity(0.9),
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
+              );
+            },
+          ),
         ),
+      ),
+    );
+  }
+}
+
+class _BrandDot extends StatelessWidget {
+  const _BrandDot({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 18,
+      height: 18,
+      decoration: BoxDecoration(
+        color: color,
+        shape: BoxShape.circle,
       ),
     );
   }

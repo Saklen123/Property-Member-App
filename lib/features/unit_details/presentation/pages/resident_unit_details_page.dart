@@ -125,7 +125,7 @@ class _ResidentUnitDetailsPageState extends State<ResidentUnitDetailsPage> {
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
-        title: const Text('Unit Details'),
+        title: const Text('Personal Details'),
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())

@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:jinanam_property_member/features/auth/data/auth_models.dart';
 import 'package:jinanam_property_member/features/auth/data/auth_session_store.dart';
+import 'package:jinanam_property_member/features/visitors/data/visitors_models.dart';
 import 'package:jinanam_property_member/features/visitors/data/visitors_repository.dart';
 
 void main() {
@@ -40,6 +41,55 @@ void main() {
       expect(result.expectedVisitors.single.canEdit, isTrue);
     });
 
+    test('loads pending visitor requests and sends approval decisions',
+        () async {
+      final client = MockClient((request) async {
+        expect(request.headers['Authorization'], 'Bearer resident-token');
+        switch (request.url.path) {
+          case '/api/gatekeeper/resident/visitors/summary':
+            return _jsonResponse({
+              'total': 1,
+              'currentIn': 0,
+              'currentOut': 0,
+              'preApproved': 0,
+            });
+          case '/api/gatekeeper/resident/visitors':
+            return _jsonResponse([
+              _visitorLogJson(status: 'CHECKED_IN'),
+            ]);
+          case '/api/gatekeeper/resident/visitors/pre-visitors':
+            return _jsonResponse([]);
+          case '/api/me/visitors/log-1/approve':
+          case '/api/me/visitors/log-1/reject':
+            expect(request.method, 'POST');
+            expect(request.body, isEmpty);
+            return http.Response('', 204);
+          default:
+            fail('Unexpected request ${request.url}');
+        }
+      });
+      addTearDown(client.close);
+      final repository = _repository(client);
+
+      final result = await repository.loadVisitors();
+
+      expect(result.logs.single.requiresResidentApproval, isTrue);
+      await repository.approveVisitorRequest('log-1');
+      await repository.rejectVisitorRequest('log-1');
+    });
+
+    test('respects explicit approval status on checked-in logs', () {
+      final pending = ResidentVisitorLog.fromJson(
+        _visitorLogJson(status: 'CHECKED_IN', approvalStatus: 'PENDING'),
+      );
+      final approved = ResidentVisitorLog.fromJson(
+        _visitorLogJson(status: 'CHECKED_IN', approvalStatus: 'APPROVED'),
+      );
+
+      expect(pending.requiresResidentApproval, isTrue);
+      expect(approved.requiresResidentApproval, isFalse);
+    });
+
     test('creates a pre-visitor without accepting a client unit ID', () async {
       final client = MockClient((request) async {
         expect(request.method, 'POST');
@@ -51,12 +101,12 @@ void main() {
         expect(jsonDecode(request.body), {
           'expectedName': 'Meera Shah',
           'phone': '+91 98765 43210',
-          'visitorType': 'Guest',
+          'visitorType': 'Delivery (Grocery)',
+          'subPurpose': 'Blinkit',
           'expectedDate': '2026-11-30',
-          'vehicleNumber': 'MH 12 AB 1234',
+          'vehicleNumber': 'NA',
           'visitorCode': 'GUEST-42',
           'guestCount': 2,
-          'idProof': 'Driving licence',
         });
         return _jsonResponse(_expectedVisitorJson());
       });
@@ -66,17 +116,18 @@ void main() {
       final visitor = await repository.createPreVisitor(
         expectedName: 'Meera Shah',
         phone: '+91 98765 43210',
-        visitorType: 'Guest',
+        visitorType: 'Delivery (Grocery)',
+        subPurpose: 'Blinkit',
         expectedDate: '2026-11-30',
         expectedTime: null,
-        vehicleNumber: 'MH 12 AB 1234',
+        vehicleNumber: null,
         notes: null,
         visitorCode: 'GUEST-42',
         guestCount: 2,
-        idProof: 'Driving licence',
       );
 
       expect(visitor.status, 'PRE_APPROVED');
+      expect(visitor.subPurpose, 'Blinkit');
     });
 
     test('updates expected visitors and sends nulls to clear optional fields',
@@ -91,13 +142,13 @@ void main() {
           'expectedName': 'Meera Shah',
           'phone': '+91 98765 43210',
           'visitorType': 'Guest',
+          'subPurpose': null,
           'expectedDate': '2026-11-30',
           'expectedTime': null,
           'vehicleNumber': 'MH 12 AB 1234',
           'notes': null,
           'visitorCode': 'GUEST-42',
           'guestCount': 2,
-          'idProof': 'Driving licence',
         });
         return _jsonResponse(_expectedVisitorJson());
       });
@@ -109,13 +160,13 @@ void main() {
         expectedName: 'Meera Shah',
         phone: '+91 98765 43210',
         visitorType: 'Guest',
+        subPurpose: null,
         expectedDate: '2026-11-30',
         expectedTime: null,
         vehicleNumber: 'MH 12 AB 1234',
         notes: null,
         visitorCode: 'GUEST-42',
         guestCount: 2,
-        idProof: 'Driving licence',
       );
     });
 
@@ -152,13 +203,19 @@ VisitorsRepository _repository(http.Client client) => VisitorsRepository(
       baseUrl: Uri.parse('https://api.example.com/api'),
     );
 
-Map<String, Object?> _visitorLogJson() => {
+Map<String, Object?> _visitorLogJson({
+  String status = 'CHECKED_IN',
+  String? approvalStatus,
+}) =>
+    {
       'id': 'log-1',
       'unitId': 'unit-1',
       'unitLabel': 'Wing A - 101',
       'gateId': 'gate-1',
       'entryReasonId': 'reason-1',
       'entryReasonName': 'Guest',
+      'purpose': 'Courier',
+      'subPurpose': 'India Post',
       'visitorCode': null,
       'name': 'Ravi Kumar',
       'mobileNumber': '+91 98765 12345',
@@ -167,7 +224,8 @@ Map<String, Object?> _visitorLogJson() => {
       'idProof': null,
       'photoUrl': null,
       'markedAsRegular': false,
-      'status': 'CHECKED_IN',
+      'status': status,
+      'approvalStatus': approvalStatus,
       'checkedInAt': '2026-11-29T04:30:00.000Z',
       'checkedOutAt': null,
       'overdue': false,
@@ -178,14 +236,14 @@ Map<String, Object?> _expectedVisitorJson() => {
       'unitId': 'unit-1',
       'expectedName': 'Meera Shah',
       'phone': '+91 98765 43210',
-      'visitorType': 'Guest',
+      'visitorType': 'Delivery (Grocery)',
       'expectedDate': '2026-11-30',
       'expectedTime': null,
       'vehicleNumber': 'MH 12 AB 1234',
       'notes': null,
       'visitorCode': 'GUEST-42',
       'guestCount': 2,
-      'idProof': 'Driving licence',
+      'subPurpose': 'Blinkit',
       'status': 'PRE_APPROVED',
       'createdByUserId': 'user-1',
     };

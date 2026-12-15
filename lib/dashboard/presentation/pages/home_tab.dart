@@ -1,64 +1,71 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:jinanam_property_member/core/state/selected_flat.dart';
 import 'package:jinanam_property_member/dashboard/presentation/pages/widgets/section_header.dart';
+import 'package:jinanam_property_member/features/accounts/data/accounts_repository.dart';
 import 'package:jinanam_property_member/features/announcements/presentation/pages/resident_announcement_detail_page.dart';
 import 'package:jinanam_property_member/features/announcements/presentation/pages/resident_announcements_page.dart';
 import 'package:jinanam_property_member/features/announcements/presentation/widgets/home_announcements_section.dart';
+import 'package:jinanam_property_member/features/amenity_event/presentation/pages/resident_amenity_event_page.dart';
 import 'package:jinanam_property_member/dashboard/presentation/pages/construction_updates_page.dart';
+import 'package:jinanam_property_member/features/emergency_contacts/presentation/pages/resident_emergency_contacts_page.dart';
+import 'package:jinanam_property_member/features/community_forms/presentation/pages/resident_community_forms_page.dart';
+import 'package:jinanam_property_member/features/community_rules/presentation/pages/resident_community_rules_page.dart';
+import 'package:jinanam_property_member/features/helpdesk/presentation/pages/my_helpdesk_requests_page.dart';
+import 'package:jinanam_property_member/features/helpdesk/presentation/pages/new_helpdesk_request_page.dart';
 import 'package:jinanam_property_member/features/home_selection/presentation/pages/resident_unit_switcher_page.dart';
-import 'package:jinanam_property_member/features/offers/presentation/widgets/home_offers_section.dart';
 import 'package:jinanam_property_member/features/staff_manager/data/staff_manager_repository.dart';
+import 'package:jinanam_property_member/features/staff_manager/presentation/pages/resident_staff_manager_page.dart';
 import 'package:jinanam_property_member/features/visitors/data/visitors_models.dart';
+import 'package:jinanam_property_member/features/visitors/presentation/pages/resident_visitors_page.dart';
 import 'package:jinanam_property_member/features/visitors/data/visitors_repository.dart';
+import 'package:jinanam_property_member/features/auth/data/resident_profile_repository.dart';
+import 'package:jinanam_property_member/features/offers/presentation/widgets/home_offers_section.dart';
 import '../../../../core/constants/app_colors.dart';
 
 class HomeTab extends StatefulWidget {
-  const HomeTab({super.key});
+  const HomeTab({super.key, required this.onOpenAccounts});
+
+  final VoidCallback onOpenAccounts;
 
   @override
   State<HomeTab> createState() => _HomeTabState();
 }
 
 class _HomeTabState extends State<HomeTab> {
-  final PageController _pageController = PageController();
   final VisitorsRepository _visitorsRepository = VisitorsRepository();
   final StaffManagerRepository _staffManagerRepository =
       StaffManagerRepository();
-  int _currentAd = 0;
-  Timer? _adTimer;
+  final ResidentProfileRepository _profileRepository =
+      ResidentProfileRepository();
+  final AccountsRepository _accountsRepository = AccountsRepository();
   ResidentVisitorSummary? _visitorSummary;
   String? _visitorSummaryError;
   bool _isLoadingVisitorSummary = true;
   List<ResidentStaffMember>? _residentStaff;
   String? _staffSummaryError;
   bool _isLoadingStaffSummary = true;
-
-  final List<String> _ads = const [
-    'assets/ad.webp',
-    'assets/ad2.webp',
-    'assets/ad3.webp',
-  ];
+  int? _outstandingMinor;
+  String? _outstandingError;
+  bool _isLoadingOutstanding = true;
 
   @override
   void initState() {
     super.initState();
-    _startAutoScroll();
     _loadVisitorSummary();
     _loadStaffSummary();
+    _loadResidentProfile();
+    _loadOutstandingBalance();
   }
 
-  void _startAutoScroll() {
-    _adTimer?.cancel();
-    _adTimer = Timer.periodic(const Duration(seconds: 4), (_) {
-      if (!mounted || !_pageController.hasClients) return;
-      final next = (_currentAd + 1) % _ads.length;
-      _pageController.animateToPage(
-        next,
-        duration: const Duration(milliseconds: 450),
-        curve: Curves.easeInOut,
+  Future<void> _loadResidentProfile() async {
+    try {
+      await _profileRepository.load();
+    } on ResidentProfileException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.message)),
       );
-    });
+    }
   }
 
   void _openAnnouncements() {
@@ -85,6 +92,75 @@ class _HomeTabState extends State<HomeTab> {
     );
   }
 
+  void _openNewHelpdeskRequest() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => const NewHelpdeskRequestPage(),
+      ),
+    );
+  }
+
+  void _openHelpdeskRequests() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => const MyHelpdeskRequestsPage(),
+      ),
+    );
+  }
+
+  void _openCommunityRules() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => const ResidentCommunityRulesPage(),
+      ),
+    );
+  }
+
+  void _openCommunityForms() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => const ResidentCommunityFormsPage(),
+      ),
+    );
+  }
+
+  void _openAmenityEvents() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => const ResidentAmenityEventPage(),
+      ),
+    );
+  }
+
+  void _openVisitors({
+    ResidentVisitorFilter filter = ResidentVisitorFilter.all,
+  }) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ResidentVisitorsPage(initialFilter: filter),
+      ),
+    );
+  }
+
+  void _openStaffManager({
+    ResidentStaffStatusFilter statusFilter = ResidentStaffStatusFilter.all,
+  }) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) =>
+            ResidentStaffManagerPage(initialStatusFilter: statusFilter),
+      ),
+    );
+  }
+
+  void _openEmergencyContacts() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => const ResidentEmergencyContactsPage(),
+      ),
+    );
+  }
+
   void _openUnitSwitcher() {
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -95,10 +171,10 @@ class _HomeTabState extends State<HomeTab> {
 
   @override
   void dispose() {
-    _adTimer?.cancel();
-    _pageController.dispose();
     _visitorsRepository.close();
     _staffManagerRepository.close();
+    _profileRepository.close();
+    _accountsRepository.close();
     super.dispose();
   }
 
@@ -145,6 +221,32 @@ class _HomeTabState extends State<HomeTab> {
       });
     }
   }
+
+  Future<void> _loadOutstandingBalance() async {
+    setState(() {
+      _isLoadingOutstanding = true;
+      _outstandingError = null;
+    });
+    try {
+      final invoices = await _accountsRepository.loadInvoices();
+      if (!mounted) return;
+      setState(() {
+        _outstandingMinor = invoices
+            .where((invoice) => !invoice.voided)
+            .fold<int>(0, (total, invoice) => total + invoice.outstandingMinor);
+        _isLoadingOutstanding = false;
+      });
+    } on AccountsException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _outstandingError = error.message;
+        _isLoadingOutstanding = false;
+      });
+    }
+  }
+
+  String _formatMoney(int minorUnits) =>
+      '₹${(minorUnits / 100).toStringAsFixed(2)}';
 
   Widget _buildVisitorOverview() {
     if (_isLoadingVisitorSummary) {
@@ -205,6 +307,7 @@ class _HomeTabState extends State<HomeTab> {
               icon: Icons.people_outline_rounded,
               color: AppColors.iconBlue,
               bg: AppColors.blueTint,
+              onTap: _openVisitors,
             ),
           ),
           const SizedBox(width: 10),
@@ -215,6 +318,9 @@ class _HomeTabState extends State<HomeTab> {
               icon: Icons.login_rounded,
               color: AppColors.iconGreen,
               bg: AppColors.greenTint,
+              onTap: () => _openVisitors(
+                filter: ResidentVisitorFilter.checkedIn,
+              ),
             ),
           ),
           const SizedBox(width: 10),
@@ -225,6 +331,9 @@ class _HomeTabState extends State<HomeTab> {
               icon: Icons.logout_rounded,
               color: AppColors.iconSlate,
               bg: AppColors.slateTint,
+              onTap: () => _openVisitors(
+                filter: ResidentVisitorFilter.checkedOut,
+              ),
             ),
           ),
         ],
@@ -294,6 +403,7 @@ class _HomeTabState extends State<HomeTab> {
               icon: Icons.groups_2_outlined,
               color: AppColors.iconBlue,
               bg: AppColors.blueTint,
+              onTap: _openStaffManager,
             ),
           ),
           const SizedBox(width: 10),
@@ -304,6 +414,9 @@ class _HomeTabState extends State<HomeTab> {
               icon: Icons.check_circle_outline_rounded,
               color: AppColors.iconGreen,
               bg: AppColors.greenTint,
+              onTap: () => _openStaffManager(
+                statusFilter: ResidentStaffStatusFilter.active,
+              ),
             ),
           ),
           const SizedBox(width: 10),
@@ -314,6 +427,9 @@ class _HomeTabState extends State<HomeTab> {
               icon: Icons.pause_circle_outline_rounded,
               color: AppColors.iconSlate,
               bg: AppColors.slateTint,
+              onTap: () => _openStaffManager(
+                statusFilter: ResidentStaffStatusFilter.inactive,
+              ),
             ),
           ),
         ],
@@ -338,53 +454,54 @@ class _HomeTabState extends State<HomeTab> {
         title: InkWell(
           onTap: _openUnitSwitcher,
           borderRadius: BorderRadius.circular(8),
-          child: ValueListenableBuilder<String>(
-            valueListenable: SelectedFlat.flat,
-            builder: (context, flat, _) {
-              return ValueListenableBuilder<String>(
-                valueListenable: SelectedFlat.tower,
-                builder: (context, tower, __) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
+          child: AnimatedBuilder(
+            animation: Listenable.merge([
+              SelectedFlat.residentName,
+              SelectedFlat.unitSummary,
+            ]),
+            builder: (context, _) {
+              final residentName = SelectedFlat.residentName.value.trim();
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    residentName.isEmpty ? 'Hi' : 'Hi, $residentName',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                      letterSpacing: 0.2,
+                      height: 1.2,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Text(
-                        'Hi, Resident',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                          letterSpacing: 0.2,
-                          height: 1.2,
+                      Flexible(
+                        child: Text(
+                          SelectedFlat.unitSummary.value,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: Colors.white70,
+                            letterSpacing: 0.1,
+                            height: 1.2,
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 2),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              '$tower • Unit $flat',
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: Colors.white70,
-                                letterSpacing: 0.1,
-                                height: 1.2,
-                              ),
-                            ),
-                          ),
-                          const Icon(
-                            Icons.expand_more_rounded,
-                            color: Colors.white70,
-                            size: 17,
-                          ),
-                        ],
+                      const Icon(
+                        Icons.expand_more_rounded,
+                        color: Colors.white70,
+                        size: 17,
                       ),
                     ],
-                  );
-                },
+                  ),
+                ],
               );
             },
           ),
@@ -432,69 +549,7 @@ class _HomeTabState extends State<HomeTab> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // ================= AD SLIDER =================
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
-              child: Column(
-                children: [
-                  SizedBox(
-                    height: 150,
-                    child: PageView.builder(
-                      controller: _pageController,
-                      itemCount: _ads.length,
-                      onPageChanged: (i) {
-                        setState(() => _currentAd = i);
-                        _startAutoScroll();
-                      },
-                      itemBuilder: (context, index) {
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 2),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(16),
-                            child: Image.asset(
-                              _ads[index],
-                              width: double.infinity,
-                              fit: BoxFit.cover,
-                              errorBuilder: (context, error, stack) =>
-                                  Container(
-                                decoration: BoxDecoration(
-                                  color: AppColors.primaryTint,
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                                alignment: Alignment.center,
-                                child: const Icon(
-                                  Icons.image_outlined,
-                                  color: AppColors.primary,
-                                  size: 40,
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(_ads.length, (i) {
-                      final active = i == _currentAd;
-                      return AnimatedContainer(
-                        duration: const Duration(milliseconds: 250),
-                        margin: const EdgeInsets.symmetric(horizontal: 3),
-                        height: 6,
-                        width: active ? 20 : 6,
-                        decoration: BoxDecoration(
-                          color:
-                              active ? AppColors.primary : AppColors.lightGrey,
-                          borderRadius: BorderRadius.circular(3),
-                        ),
-                      );
-                    }),
-                  ),
-                ],
-              ),
-            ),
+            const HomeOffersSection(),
 
             // ================= QUICK ACTIONS =================
             const SectionHeader(title: 'Quick Actions'),
@@ -515,29 +570,33 @@ class _HomeTabState extends State<HomeTab> {
                     bg: AppColors.primaryTint,
                     onTap: _openConstructionUpdates,
                   ),
-                  const _QuickAction(
+                  _QuickAction(
                     label: 'Raise Complaint',
                     icon: Icons.report_problem_outlined,
                     color: AppColors.iconRed,
                     bg: AppColors.redTint,
+                    onTap: _openNewHelpdeskRequest,
                   ),
-                  const _QuickAction(
+                  _QuickAction(
                     label: 'Book Amenity',
                     icon: Icons.event_available_outlined,
                     color: AppColors.primary,
                     bg: AppColors.primaryTint,
+                    onTap: _openAmenityEvents,
                   ),
-                  const _QuickAction(
+                  _QuickAction(
                     label: 'Invite Visitor',
                     icon: Icons.person_add_alt_1_outlined,
                     color: AppColors.iconPurple,
                     bg: AppColors.purpleTint,
+                    onTap: _openVisitors,
                   ),
-                  const _QuickAction(
+                  _QuickAction(
                     label: 'Emergency',
                     icon: Icons.phone_in_talk_outlined,
                     color: AppColors.iconAmber,
                     bg: AppColors.amberTint,
+                    onTap: _openEmergencyContacts,
                   ),
                 ],
               ),
@@ -545,10 +604,10 @@ class _HomeTabState extends State<HomeTab> {
 
             // ================= OVERVIEW =================
             const SectionHeader(title: 'Overview'),
-            const Padding(
+            Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Row(
-                children: const [
+                children: [
                   Expanded(
                     child: _CompactStat(
                       label: 'Requests',
@@ -556,9 +615,10 @@ class _HomeTabState extends State<HomeTab> {
                       icon: Icons.inbox_outlined,
                       color: AppColors.iconBlue,
                       bg: AppColors.blueTint,
+                      onTap: _openHelpdeskRequests,
                     ),
                   ),
-                  SizedBox(width: 10),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: _CompactStat(
                       label: 'Violations',
@@ -566,9 +626,10 @@ class _HomeTabState extends State<HomeTab> {
                       icon: Icons.gavel_rounded,
                       color: AppColors.iconRed,
                       bg: AppColors.redTint,
+                      onTap: _openCommunityRules,
                     ),
                   ),
-                  SizedBox(width: 10),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: _CompactStat(
                       label: 'Forms',
@@ -576,12 +637,13 @@ class _HomeTabState extends State<HomeTab> {
                       icon: Icons.assignment_outlined,
                       color: AppColors.iconAmber,
                       bg: AppColors.amberTint,
+                      onTap: _openCommunityForms,
                     ),
                   ),
                 ],
               ),
             ),
-            SizedBox(height: 10),
+            const SizedBox(height: 10),
 
             _buildVisitorOverview(),
             const SizedBox(height: 10),
@@ -591,77 +653,100 @@ class _HomeTabState extends State<HomeTab> {
             const SectionHeader(title: 'Maintenance'),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                decoration: BoxDecoration(
-                  color: AppColors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.04),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      height: 42,
-                      width: 42,
-                      decoration: BoxDecoration(
-                        color: AppColors.primaryTint,
-                        borderRadius: BorderRadius.circular(12),
+              child: InkWell(
+                onTap: widget.onOpenAccounts,
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.04),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
                       ),
-                      child: const Icon(
-                        Icons.account_balance_wallet_outlined,
-                        color: AppColors.primary,
-                        size: 21,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Outstanding',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppColors.grey,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          SizedBox(height: 2),
-                          Text(
-                            '₹ 4,250',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.black,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Text(
-                        'Pay',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        height: 42,
+                        width: 42,
+                        decoration: BoxDecoration(
+                          color: AppColors.primaryTint,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Icon(
+                          Icons.account_balance_wallet_outlined,
+                          color: AppColors.primary,
+                          size: 21,
                         ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Outstanding',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.grey,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              _isLoadingOutstanding
+                                  ? 'Loading...'
+                                  : _outstandingError != null
+                                      ? 'Unavailable'
+                                      : _formatMoney(_outstandingMinor ?? 0),
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.black,
+                              ),
+                            ),
+                            if (_outstandingError != null)
+                              TextButton(
+                                onPressed: _loadOutstandingBalance,
+                                style: TextButton.styleFrom(
+                                  padding: EdgeInsets.zero,
+                                  minimumSize: const Size(0, 28),
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                child: const Text('Retry'),
+                              ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Text(
+                          'Pay',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -690,6 +775,7 @@ class _CompactStat extends StatelessWidget {
   final IconData icon;
   final Color color;
   final Color bg;
+  final VoidCallback? onTap;
 
   const _CompactStat({
     required this.label,
@@ -697,55 +783,60 @@ class _CompactStat extends StatelessWidget {
     required this.icon,
     required this.color,
     required this.bg,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            height: 30,
-            width: 30,
-            decoration: BoxDecoration(
-              color: bg,
-              borderRadius: BorderRadius.circular(9),
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        decoration: BoxDecoration(
+          color: AppColors.white,
+          borderRadius: BorderRadius.circular(14),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.04),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
             ),
-            child: Icon(icon, color: color, size: 16),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-              color: AppColors.black,
-              height: 1,
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              height: 30,
+              width: 30,
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Icon(icon, color: color, size: 16),
             ),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 11,
-              color: AppColors.grey,
-              fontWeight: FontWeight.w500,
+            const SizedBox(height: 8),
+            Text(
+              value,
+              style: const TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+                color: AppColors.black,
+                height: 1,
+              ),
             ),
-          ),
-        ],
+            const SizedBox(height: 3),
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 11,
+                color: AppColors.grey,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

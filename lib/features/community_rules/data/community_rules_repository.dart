@@ -11,9 +11,10 @@ import '../../auth/data/auth_session_store.dart';
 import 'community_rules_models.dart';
 
 class CommunityRulesException implements Exception {
-  const CommunityRulesException(this.message);
+  const CommunityRulesException(this.message, {this.statusCode});
 
   final String message;
+  final int? statusCode;
 
   @override
   String toString() => message;
@@ -55,6 +56,14 @@ class CommunityRulesRepository {
 
   void close() {
     if (_ownsClient) _client.close();
+  }
+
+  Future<void> clearSession() async {
+    try {
+      await _sessionStore.clear();
+    } on AuthException catch (error) {
+      throw CommunityRulesException(error.message);
+    }
   }
 
   Future<CommunityRulesAcknowledgment> loadAcknowledgment() async {
@@ -134,6 +143,7 @@ class CommunityRulesRepository {
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw CommunityRulesException(
         _errorMessage(_decodeError(response.body), response.statusCode),
+        statusCode: response.statusCode,
       );
     }
     return CommunityRuleDocument(
@@ -187,6 +197,7 @@ class CommunityRulesRepository {
             _decodeError(signatureResponse.body),
             signatureResponse.statusCode,
           ),
+          statusCode: signatureResponse.statusCode,
         );
       }
       final signature = _requireObject(
@@ -285,6 +296,7 @@ class CommunityRulesRepository {
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw CommunityRulesException(
         _errorMessage(decoded, response.statusCode),
+        statusCode: response.statusCode,
       );
     }
     return decoded;
@@ -312,6 +324,7 @@ class CommunityRulesRepository {
       if (session == null) {
         throw const CommunityRulesException(
           'Your session has expired. Please sign in again.',
+          statusCode: 401,
         );
       }
       if (session.profile.family != AuthRoleFamily.resident) {

@@ -217,7 +217,23 @@ class _LoginViewState extends State<_LoginView> {
                                     () => _obscurePassword = !_obscurePassword),
                               ),
                             ),
-                            const SizedBox(height: 24),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton(
+                                onPressed: isLoading
+                                    ? null
+                                    : () => Navigator.of(context)
+                                        .pushNamed(AppRoutes.forgotPassword),
+                                child: const Text(
+                                  AppStrings.forgotPassword,
+                                  style: TextStyle(
+                                    color: AppColors.primary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
                             SizedBox(
                               width: double.infinity,
                               height: 56,

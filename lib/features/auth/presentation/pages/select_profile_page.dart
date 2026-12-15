@@ -34,12 +34,16 @@ class _SelectProfileView extends StatelessWidget {
         child: BlocConsumer<LoginCubit, LoginState>(
           listener: (context, state) {
             if (state is LoginSuccess) {
-              final route = switch (state.session.profile.family) {
-                AuthRoleFamily.resident => AppRoutes.dashboard,
-                AuthRoleFamily.admin => AppRoutes.adminPending,
-                AuthRoleFamily.enquiry => AppRoutes.enquiryDashboard,
-                _ => AppRoutes.login,
-              };
+              final profile = state.session.profile;
+              final route = profile.role == 'SOCIETY_ADMIN'
+                  ? AppRoutes.societyAdmin
+                  : switch (profile.family) {
+                      AuthRoleFamily.resident => AppRoutes.dashboard,
+                      AuthRoleFamily.admin => AppRoutes.adminPending,
+                      AuthRoleFamily.security => AppRoutes.guard,
+                      AuthRoleFamily.enquiry => AppRoutes.enquiryDashboard,
+                      _ => AppRoutes.login,
+                    };
               Navigator.pushNamedAndRemoveUntil(
                 context,
                 route,
@@ -137,6 +141,7 @@ class _ProfileCard extends StatelessWidget {
     final icon = switch (profile.family) {
       AuthRoleFamily.resident => Icons.home_outlined,
       AuthRoleFamily.enquiry => Icons.explore_outlined,
+      AuthRoleFamily.security => Icons.shield_outlined,
       _ => Icons.admin_panel_settings_outlined,
     };
 

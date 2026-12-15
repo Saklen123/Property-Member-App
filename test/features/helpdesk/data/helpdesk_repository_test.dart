@@ -40,6 +40,8 @@ void main() {
       expect(tickets.single.ticketNumber, 'HD-1001');
       expect(tickets.single.status, HelpdeskStatus.open);
       expect(tickets.single.events.single.note, 'We are looking into it.');
+      expect(tickets.single.events.single.actorRole, 'SOCIETY_ADMIN');
+      expect(tickets.single.events.single.readBy.single.userName, 'A Resident');
     });
 
     test('creates a personal request with the resident unit', () async {
@@ -154,6 +156,132 @@ void main() {
         ],
       });
     });
+
+    test('supports Society Admin create, view, edit, and replies', () async {
+      final requests = <http.Request>[];
+      final client = MockClient((request) async {
+        requests.add(request);
+        final payload = switch ((request.method, request.url.path)) {
+          ('GET', '/api/helpdesk/categories') => [
+              {
+                'id': 'category-1',
+                'name': 'Maintenance',
+                'subCategories': ['Plumbing'],
+              }
+            ],
+          ('GET', '/api/helpdesk/tickets') => [_adminTicketJson()],
+          ('GET', '/api/helpdesk/tickets/ticket-1') => _adminTicketJson(),
+          _ => <String, Object?>{'ok': true},
+        };
+        return http.Response(jsonEncode(payload), 200);
+      });
+      addTearDown(client.close);
+      final repository = HelpdeskRepository(
+        client: client,
+        sessionStore: _SessionStore(_session(role: 'SOCIETY_ADMIN')),
+        baseUrl: Uri.parse('https://api.example.com/api'),
+      );
+
+      final categories = await repository.loadAdminCategories();
+      final tickets = await repository.loadAdminTickets('OPEN');
+      final detail = await repository.loadAdminTicket('ticket-1');
+      await repository.createAdminTicket(
+        requestType: 'PERSONAL',
+        categoryId: 'category-1',
+        unitId: 'unit-42',
+        description: 'Repair the leaking tap.',
+        isUrgent: true,
+        subCategory: 'Plumbing',
+      );
+      await repository.updateAdminTicketFields(
+        id: 'ticket-1',
+        categoryId: 'category-1',
+        description: 'Updated request.',
+        isUrgent: false,
+        subCategory: null,
+        preferredServiceDate: null,
+        serviceTime: null,
+      );
+      await repository.updateAdminTicketStatus(
+        id: 'ticket-1',
+        status: 'IN_PROGRESS',
+        note: 'Technician assigned.',
+      );
+      await repository.addAdminComment(
+        id: 'ticket-1',
+        note: 'We are on the way.',
+        audience: 'RESIDENT',
+      );
+      await repository.markAdminMessagesRead('ticket-1');
+
+      expect(categories.single.name, 'Maintenance');
+      expect(tickets.single.raisedByName, 'A Resident');
+      expect(detail.events.single.audience, 'ADMIN_INTERNAL');
+      expect(requests, hasLength(8));
+      expect(
+        requests.every(
+          (request) => request.headers['Authorization'] == 'Bearer admin-token',
+        ),
+        isTrue,
+      );
+      expect(requests[1].url.queryParameters['status'], 'OPEN');
+      expect(
+        jsonDecode(requests[3].body),
+        {
+          'requestType': 'PERSONAL',
+          'categoryId': 'category-1',
+          'unitId': 'unit-42',
+          'description': 'Repair the leaking tap.',
+          'isUrgent': true,
+          'subCategory': 'Plumbing',
+        },
+      );
+      expect(
+        jsonDecode(requests[4].body),
+        {
+          'categoryId': 'category-1',
+          'description': 'Updated request.',
+          'isUrgent': false,
+          'subCategory': null,
+          'preferredServiceDate': null,
+          'serviceTime': null,
+        },
+      );
+      expect(jsonDecode(requests[5].body), {
+        'status': 'IN_PROGRESS',
+        'note': 'Technician assigned.',
+      });
+      expect(jsonDecode(requests[6].body), {
+        'note': 'We are on the way.',
+        'audience': 'RESIDENT',
+      });
+    });
+
+    test('does not allow a resident to use Society Admin helpdesk endpoints',
+        () async {
+      var requestCount = 0;
+      final client = MockClient((_) async {
+        requestCount++;
+        return http.Response('[]', 200);
+      });
+      addTearDown(client.close);
+      final repository = HelpdeskRepository(
+        client: client,
+        sessionStore: _SessionStore(_session()),
+      );
+
+      await expectLater(
+        repository.loadAdminTickets('OPEN'),
+        throwsA(
+          isA<HelpdeskException>().having(
+            (error) => error.message,
+            'message',
+            'Society Admin access is required for HelpDesk management.',
+          ),
+        ),
+      );
+      expect(requestCount, 0);
+    });
   });
 }
 
@@ -169,6 +297,8 @@ Map<String, Object?> _ticketJson() => {
       'isUrgent': false,
       'createdAt': '2025-01-02T03:04:05.000Z',
       'closedAt': null,
+      'raisedByName': 'A Resident',
+      'raisedByRole': 'RESIDENT',
       'description': 'The tap is leaking.',
       'attachmentUrls': [],
       'feedbackRating': null,
@@ -178,10 +308,30 @@ Map<String, Object?> _ticketJson() => {
           'eventType': 'COMMENT',
           'note': 'We are looking into it.',
           'byName': 'HelpDesk Team',
+          'byRole': 'SOCIETY_ADMIN',
+          'audience': 'ADMIN_INTERNAL',
+          'readBy': [
+            {
+              'userId': 'resident-1',
+              'userName': 'A Resident',
+              'userRole': 'RESIDENT',
+              'readAt': '2025-01-02T05:04:05.000Z',
+            },
+          ],
+          'before': 'OPEN',
+          'after': 'IN_PROGRESS',
           'createdAt': '2025-01-02T04:04:05.000Z',
           'attachments': [],
         }
       ],
+    };
+
+Map<String, Object?> _adminTicketJson() => {
+      ..._ticketJson(),
+      'servicedByName': 'Maintenance Team',
+      'supervisedByName': null,
+      'assetInvolved': 'Kitchen tap',
+      'natureType': 'COMPLAINT',
     };
 
 AuthSession _session({
@@ -189,7 +339,7 @@ AuthSession _session({
   String? unitId = 'unit-42',
 }) =>
     AuthSession(
-      accessToken: 'resident-token',
+      accessToken: role == 'SOCIETY_ADMIN' ? 'admin-token' : 'resident-token',
       refreshToken: 'refresh-token',
       profile: AuthProfile(
         key: 'profile-1',

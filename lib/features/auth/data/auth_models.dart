@@ -12,6 +12,8 @@ class AuthProfile extends Equatable {
     this.societyId,
     this.unitId,
     this.gateId,
+    this.hasSecurityAccess,
+    this.hasAdminAccess,
   });
 
   final String key;
@@ -22,6 +24,8 @@ class AuthProfile extends Equatable {
   final String? societyId;
   final String? unitId;
   final String? gateId;
+  final bool? hasSecurityAccess;
+  final bool? hasAdminAccess;
 
   AuthRoleFamily get family {
     if (role == 'RESIDENT') return AuthRoleFamily.resident;
@@ -42,6 +46,7 @@ class AuthProfile extends Equatable {
   bool get isSelectable =>
       family == AuthRoleFamily.admin ||
       family == AuthRoleFamily.resident ||
+      family == AuthRoleFamily.security ||
       family == AuthRoleFamily.enquiry;
 
   String get roleLabel => switch (role) {
@@ -51,6 +56,7 @@ class AuthProfile extends Equatable {
         'SOCIETY_ADMIN' => 'Society Admin',
         'MODERATOR' => 'Moderator',
         'RESIDENT' => 'Resident',
+        'GUARD' => 'Security',
         'NEW_ENQUIRY' => 'New Enquiry',
         _ => role.replaceAll('_', ' '),
       };
@@ -74,6 +80,12 @@ class AuthProfile extends Equatable {
       throw FormatException('Profile field "$key" must be a string or null.');
     }
 
+    bool? optionalBool(String key) {
+      final result = value[key];
+      if (result == null || result is bool) return result as bool?;
+      throw FormatException('Profile field "$key" must be a bool or null.');
+    }
+
     return AuthProfile(
       key: requiredString('key'),
       role: requiredString('role'),
@@ -83,6 +95,8 @@ class AuthProfile extends Equatable {
       societyId: optionalString('societyId'),
       unitId: optionalString('unitId'),
       gateId: optionalString('gateId'),
+      hasSecurityAccess: optionalBool('hasSecurityAccess'),
+      hasAdminAccess: optionalBool('hasAdminAccess'),
     );
   }
 
@@ -95,11 +109,23 @@ class AuthProfile extends Equatable {
         'societyId': societyId,
         'unitId': unitId,
         'gateId': gateId,
+        'hasSecurityAccess': hasSecurityAccess,
+        'hasAdminAccess': hasAdminAccess,
       };
 
   @override
-  List<Object?> get props =>
-      [key, role, label, sublabel, orgId, societyId, unitId, gateId];
+  List<Object?> get props => [
+        key,
+        role,
+        label,
+        sublabel,
+        orgId,
+        societyId,
+        unitId,
+        gateId,
+        hasSecurityAccess,
+        hasAdminAccess,
+      ];
 }
 
 class LoginChallenge extends Equatable {

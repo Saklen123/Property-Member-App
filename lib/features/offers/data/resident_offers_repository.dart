@@ -36,11 +36,27 @@ class ResidentOffersRepository {
     if (_ownsClient) _client.close();
   }
 
-  Future<List<ResidentOffer>> loadActiveOffers() async {
+  Future<List<ResidentOffer>> loadActiveOffers() => _loadBanners(
+        'ads/resident/active',
+        typeLabel: 'offers',
+        errorLabel: 'active offers',
+      );
+
+  Future<List<ResidentOffer>> loadPopupBanners() => _loadBanners(
+        'ads/resident/popup',
+        typeLabel: 'popup ads',
+        errorLabel: 'popup ads',
+      );
+
+  Future<List<ResidentOffer>> _loadBanners(
+    String path, {
+    required String typeLabel,
+    required String errorLabel,
+  }) async {
     final session = await _readResidentSession();
     final request = http.Request(
       'GET',
-      ApiConfig.endpoint('ads/resident/active', baseUrl: _baseUrl),
+      ApiConfig.endpoint(path, baseUrl: _baseUrl),
     )..headers.addAll({
         'Accept': 'application/json',
         'Authorization': 'Bearer ${session.accessToken}',
@@ -52,18 +68,18 @@ class ResidentOffersRepository {
     } on FormatException {
       if (response.statusCode >= 200 && response.statusCode < 300) {
         throw const ResidentOffersException(
-          'The server returned invalid offers data.',
+          'The server returned invalid ads data.',
         );
       }
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ResidentOffersException(
-        _errorMessage(decoded, response.statusCode),
+        _errorMessage(decoded, response.statusCode, errorLabel),
       );
     }
     if (decoded is! List) {
       throw const ResidentOffersException(
-        'The server returned invalid offers data.',
+        'The server returned invalid ads data.',
       );
     }
 
@@ -73,7 +89,7 @@ class ResidentOffersRepository {
         offers.add(ResidentOffer.fromJson(decoded[index]));
       } on FormatException catch (error) {
         throw ResidentOffersException(
-          'Invalid offers response at item ${index + 1}: ${error.message}',
+          'Invalid $typeLabel response at item ${index + 1}: ${error.message}',
         );
       }
     }
@@ -87,11 +103,11 @@ class ResidentOffersRepository {
       );
     } on TimeoutException {
       throw const ResidentOffersException(
-        'The offers request timed out. Check your connection and try again.',
+        'The ads request timed out. Check your connection and try again.',
       );
     } on http.ClientException {
       throw const ResidentOffersException(
-        'Could not connect to the offers service. Check your connection.',
+        'Could not connect to the ads service. Check your connection.',
       );
     }
   }
@@ -115,7 +131,7 @@ class ResidentOffersRepository {
     }
   }
 
-  String _errorMessage(Object? response, int statusCode) {
+  String _errorMessage(Object? response, int statusCode, String label) {
     if (response is Map<String, dynamic>) {
       final message = response['message'];
       if (message is String && message.isNotEmpty) return message;
@@ -124,6 +140,6 @@ class ResidentOffersRepository {
         if (messages.isNotEmpty) return messages.join(', ');
       }
     }
-    return 'Could not load active offers ($statusCode).';
+    return 'Could not load $label ($statusCode).';
   }
 }
