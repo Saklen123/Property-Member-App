@@ -5,15 +5,10 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../data/visitors_models.dart';
 import '../../data/visitors_repository.dart';
+import '../resident_visitor_filter.dart';
+import '../resident_visitor_filter_navigation_request.dart';
+import '../widgets/resident_visitor_details_dialog.dart';
 import 'visitor_form_page.dart';
-
-enum ResidentVisitorFilter {
-  all,
-  pendingApproval,
-  checkedIn,
-  checkedOut,
-  preApproved,
-}
 
 enum _VisitorDateFilterAction { from, to, clear }
 
@@ -47,14 +42,31 @@ class _ResidentVisitorsPageState extends State<ResidentVisitorsPage> {
     super.initState();
     _repository = widget.repository ?? VisitorsRepository();
     _filter = widget.initialFilter;
+    final requestedFilter = ResidentVisitorFilterNavigationRequest.consume();
+    if (requestedFilter != null) _filter = requestedFilter;
+    ResidentVisitorFilterNavigationRequest.requests
+        .addListener(_handleFilterNavigationRequest);
     _loadVisitors();
   }
 
   @override
   void dispose() {
+    ResidentVisitorFilterNavigationRequest.requests
+        .removeListener(_handleFilterNavigationRequest);
     _repository.close();
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _handleFilterNavigationRequest() {
+    final requestedFilter = ResidentVisitorFilterNavigationRequest.consume();
+    if (!mounted || requestedFilter == null) return;
+    setState(() {
+      _filter = requestedFilter;
+      _dateFrom = null;
+      _dateTo = null;
+      _searchController.clear();
+    });
   }
 
   Future<void> _loadVisitors() async {
@@ -235,45 +247,10 @@ class _ResidentVisitorsPageState extends State<ResidentVisitorsPage> {
     ];
     await showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(visitor.name),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (visitor.photoUrl?.trim().isNotEmpty == true) ...[
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: Image.network(
-                      visitor.photoUrl!.trim(),
-                      width: double.infinity,
-                      height: 170,
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) =>
-                          const SizedBox(
-                        height: 100,
-                        child: Center(
-                          child: Text('Could not load visitor photo.'),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                ],
-                for (final (label, value) in details)
-                  _VisitorDetailRow(label: label, value: value),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-        ],
+      builder: (context) => ResidentVisitorDetailsDialog(
+        name: visitor.name,
+        photoUrl: visitor.photoUrl,
+        details: details,
       ),
     );
   }
@@ -890,43 +867,6 @@ class _VisitorMetadata extends StatelessWidget {
             ),
           ),
         ],
-      );
-}
-
-class _VisitorDetailRow extends StatelessWidget {
-  const _VisitorDetailRow({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 7),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: 105,
-              child: Text(
-                label,
-                style: const TextStyle(
-                  color: AppColors.grey,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            Expanded(
-              child: Text(
-                value,
-                style: const TextStyle(
-                  color: AppColors.black,
-                  fontSize: 13,
-                ),
-              ),
-            ),
-          ],
-        ),
       );
 }
 

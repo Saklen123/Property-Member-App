@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../features/auth/data/auth_models.dart';
 import '../../../../features/auth/data/auth_session_store.dart';
+import '../../../../features/auth/presentation/pages/admin_access_denied_page.dart';
 import '../../../../routes/app_routes.dart';
 import '../../accounts/presentation/pages/society_admin_accounts_page.dart';
 import '../../admin_files/presentation/pages/society_admin_admin_files_page.dart';
@@ -36,6 +37,8 @@ import '../../staff_manager/presentation/pages/society_admin_staff_manager_page.
 import '../../units_users/presentation/pages/units_users_page.dart';
 import '../../vendor_master/presentation/pages/society_admin_vendor_master_page.dart';
 import '../../profile/presentation/pages/society_admin_project_switcher_page.dart';
+import '../../../notifications/data/firebase_push_service.dart';
+import '../../../notifications/presentation/notification_inbox_page.dart';
 
 const _societyAdminModules = <_SocietyAdminModule>[
   _SocietyAdminModule(
@@ -44,6 +47,7 @@ const _societyAdminModules = <_SocietyAdminModule>[
     title: 'Gatekeeper',
     subtitle: 'Visitor logs, move requests, incidents, and patrol reports',
     icon: Icons.shield_outlined,
+    accessKey: 'gatekeeper',
   ),
   _SocietyAdminModule(
     id: _ModuleId.staffManager,
@@ -51,6 +55,7 @@ const _societyAdminModules = <_SocietyAdminModule>[
     title: 'Staff Manager',
     subtitle: 'Add, view, and edit site and resident staff',
     icon: Icons.badge_outlined,
+    accessKey: 'staff',
   ),
   _SocietyAdminModule(
     id: _ModuleId.moveInOut,
@@ -58,6 +63,7 @@ const _societyAdminModules = <_SocietyAdminModule>[
     title: 'Move In/Out',
     subtitle: 'View move-in requests and move-out records',
     icon: Icons.local_shipping_outlined,
+    accessKey: 'move-in-out',
   ),
   _SocietyAdminModule(
     id: _ModuleId.amenityEvent,
@@ -65,6 +71,7 @@ const _societyAdminModules = <_SocietyAdminModule>[
     title: 'Amenity & Event',
     subtitle: 'View society amenities and community events',
     icon: Icons.celebration_outlined,
+    accessKey: 'amenity',
   ),
   _SocietyAdminModule(
     id: _ModuleId.communityRules,
@@ -72,6 +79,7 @@ const _societyAdminModules = <_SocietyAdminModule>[
     title: 'Rules & Violations',
     subtitle: 'View community rules and recorded violations',
     icon: Icons.gavel_outlined,
+    accessKey: 'community-rules',
   ),
   _SocietyAdminModule(
     id: _ModuleId.communityForms,
@@ -79,6 +87,7 @@ const _societyAdminModules = <_SocietyAdminModule>[
     title: 'Community Forms',
     subtitle: 'View forms, submitted responses, and reference documents',
     icon: Icons.assignment_outlined,
+    accessKey: 'community-forms',
   ),
   _SocietyAdminModule(
     id: _ModuleId.ads,
@@ -86,6 +95,7 @@ const _societyAdminModules = <_SocietyAdminModule>[
     title: 'Ads',
     subtitle: 'View admin, member, and popup banners',
     icon: Icons.campaign_outlined,
+    accessKey: 'ads',
   ),
   _SocietyAdminModule(
     id: _ModuleId.announcements,
@@ -93,6 +103,7 @@ const _societyAdminModules = <_SocietyAdminModule>[
     title: 'Announcement',
     subtitle: 'Add, view, and edit community announcements',
     icon: Icons.announcement_outlined,
+    accessKey: 'announcements',
   ),
   _SocietyAdminModule(
     id: _ModuleId.construction,
@@ -100,6 +111,7 @@ const _societyAdminModules = <_SocietyAdminModule>[
     title: 'Construction Update',
     subtitle: 'Construction progress and update history',
     icon: Icons.construction_rounded,
+    accessKey: 'construction',
   ),
   _SocietyAdminModule(
     id: _ModuleId.unitsUsers,
@@ -107,6 +119,7 @@ const _societyAdminModules = <_SocietyAdminModule>[
     title: 'Units & Users',
     subtitle: 'Units and residents',
     icon: Icons.apartment_outlined,
+    accessKey: 'units-users',
   ),
   _SocietyAdminModule(
     id: _ModuleId.parking,
@@ -114,6 +127,7 @@ const _societyAdminModules = <_SocietyAdminModule>[
     title: 'Parking',
     subtitle: 'View parking slots, cars, and bikes',
     icon: Icons.local_parking_outlined,
+    accessKey: 'parking',
   ),
   _SocietyAdminModule(
     id: _ModuleId.managePets,
@@ -121,6 +135,7 @@ const _societyAdminModules = <_SocietyAdminModule>[
     title: 'Manage Pets',
     subtitle: 'View registered pets across the society',
     icon: Icons.pets_outlined,
+    accessKey: 'manage-pets',
   ),
   _SocietyAdminModule(
     id: _ModuleId.assetInventory,
@@ -128,6 +143,7 @@ const _societyAdminModules = <_SocietyAdminModule>[
     title: 'Asset & Inventory',
     subtitle: 'View tracked assets, stock balances, and history',
     icon: Icons.inventory_2_outlined,
+    accessKey: 'assets',
   ),
   _SocietyAdminModule(
     id: _ModuleId.adminFiles,
@@ -135,6 +151,7 @@ const _societyAdminModules = <_SocietyAdminModule>[
     title: 'Admin Files',
     subtitle: 'View common, unit-specific, and project files',
     icon: Icons.folder_open_outlined,
+    accessKey: 'admin-files',
   ),
   _SocietyAdminModule(
     id: _ModuleId.income,
@@ -142,6 +159,7 @@ const _societyAdminModules = <_SocietyAdminModule>[
     title: 'Income',
     subtitle: 'Member dues, receipts, and account statements',
     icon: Icons.account_balance_wallet_outlined,
+    accessKey: 'income',
   ),
   _SocietyAdminModule(
     id: _ModuleId.expense,
@@ -149,6 +167,7 @@ const _societyAdminModules = <_SocietyAdminModule>[
     title: 'Expense',
     subtitle: 'Bills, payments, vendors, and procurement records',
     icon: Icons.receipt_long_rounded,
+    accessKey: 'expense',
   ),
   _SocietyAdminModule(
     id: _ModuleId.bankCash,
@@ -156,6 +175,7 @@ const _societyAdminModules = <_SocietyAdminModule>[
     title: 'Bank & Cash',
     subtitle: 'Account balances and transaction history',
     icon: Icons.account_balance_rounded,
+    accessKey: 'bank-cash',
   ),
   _SocietyAdminModule(
     id: _ModuleId.accounts,
@@ -163,6 +183,7 @@ const _societyAdminModules = <_SocietyAdminModule>[
     title: 'Accounts',
     subtitle: 'Chart of accounts, ledgers, and financial reports',
     icon: Icons.account_tree_outlined,
+    accessKey: 'accounts',
   ),
   // _SocietyAdminModule(
   //   id: _ModuleId.vendorMaster,
@@ -184,6 +205,7 @@ const _societyAdminModules = <_SocietyAdminModule>[
     title: 'Helpdesk',
     subtitle: 'Create, view, and edit helpdesk requests',
     icon: Icons.support_agent_rounded,
+    accessKey: 'helpdesk',
   ),
   _SocietyAdminModule(
     id: _ModuleId.profile,
@@ -191,6 +213,7 @@ const _societyAdminModules = <_SocietyAdminModule>[
     title: 'Profile',
     subtitle: 'View account details and change your password',
     icon: Icons.person_outline_rounded,
+    accessKey: null,
   ),
 ];
 
@@ -207,10 +230,14 @@ class SocietyAdminHomePage extends StatefulWidget {
     super.key,
     this.profileRepository,
     this.adsRepository,
+    this.isAdminAccess = false,
+    this.assignedModules = const {},
   });
 
   final SocietyAdminProfileRepository? profileRepository;
   final SocietyAdminAdsRepository? adsRepository;
+  final bool isAdminAccess;
+  final Set<String> assignedModules;
 
   @override
   State<SocietyAdminHomePage> createState() => _SocietyAdminHomePageState();
@@ -226,11 +253,44 @@ class _SocietyAdminHomePageState extends State<SocietyAdminHomePage> {
     _tabs[0] = _DashboardTab(
       onOpenModule: _openModule,
       onOpenFinance: () => _selectTab(3),
+      canAccessModule: _canAccessModule,
+      showFinance: _hasFinanceAccess,
       adsRepository: widget.adsRepository,
     );
   }
 
+  bool _canAccessModule(_ModuleId id) {
+    if (!widget.isAdminAccess) return true;
+    final module = _societyAdminModules.where((item) => item.id == id);
+    if (module.isEmpty) return false;
+    final accessKey = module.first.accessKey;
+    if (accessKey == null || widget.assignedModules.contains(accessKey)) {
+      return true;
+    }
+    return id == _ModuleId.gatekeeper &&
+        widget.assignedModules.contains('visitor_entry');
+  }
+
+  bool get _hasFinanceAccess =>
+      !widget.isAdminAccess ||
+      const {'income', 'expense', 'bank-cash', 'accounts'}
+          .any(widget.assignedModules.contains);
+
+  List<_SocietyAdminModule> get _availableModules =>
+      _societyAdminModules.where((module) => _canAccessModule(module.id)).toList(
+            growable: false,
+          );
+
+  void _showAccessDenied(String moduleName) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AdminAccessDeniedPage(moduleName: moduleName),
+      ),
+    );
+  }
+
   Future<void> _signOut() async {
+    await FirebasePushService.instance.onSessionEnded();
     try {
       await SecureAuthSessionStore().clear();
     } on AuthException catch (error) {
@@ -250,19 +310,37 @@ class _SocietyAdminHomePageState extends State<SocietyAdminHomePage> {
   }
 
   void _selectTab(int index) {
+    final deniedModule = switch (index) {
+      1 when !_canAccessModule(_ModuleId.helpdesk) => 'Helpdesk',
+      2 when !_canAccessModule(_ModuleId.unitsUsers) => 'Units & Users',
+      3 when !_hasFinanceAccess => 'Finance',
+      _ => null,
+    };
+    if (deniedModule != null) {
+      _showAccessDenied(deniedModule);
+      return;
+    }
     if (_tabs[index] == null) {
       _tabs[index] = switch (index) {
         0 => _DashboardTab(
             onOpenModule: _openModule,
             onOpenFinance: () => _selectTab(3),
+            canAccessModule: _canAccessModule,
+            showFinance: _hasFinanceAccess,
             adsRepository: widget.adsRepository,
           ),
         1 => const SocietyAdminHelpdeskPage(showAppBar: false),
         2 => _pageFor(_ModuleId.unitsUsers),
-        3 => _FinanceTab(onOpenModule: _openModule),
+        3 => _FinanceTab(
+            onOpenModule: _openModule,
+            modules: _availableModules.where(
+              (module) => module.category == 'Back-office',
+            ),
+          ),
         4 => _MoreTab(
             onOpenModule: _openModule,
             onSignOut: _signOut,
+            modules: _availableModules,
             profileRepository: widget.profileRepository,
           ),
         _ => const SizedBox.shrink(),
@@ -272,6 +350,10 @@ class _SocietyAdminHomePageState extends State<SocietyAdminHomePage> {
   }
 
   void _openModule(_SocietyAdminModule module) {
+    if (!_canAccessModule(module.id)) {
+      _showAccessDenied(module.title);
+      return;
+    }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => _pageFor(module.id),
@@ -287,7 +369,11 @@ class _SocietyAdminHomePageState extends State<SocietyAdminHomePage> {
         _ModuleId.expense => const SocietyAdminExpensePage(),
         _ModuleId.bankCash => const SocietyAdminBankCashPage(),
         _ModuleId.accounts => const SocietyAdminAccountsPage(),
-        _ModuleId.gatekeeper => const SocietyAdminGatekeeperPage(),
+        _ModuleId.gatekeeper => SocietyAdminGatekeeperPage(
+            visitorEntryOnly: widget.isAdminAccess &&
+                !widget.assignedModules.contains('gatekeeper') &&
+                widget.assignedModules.contains('visitor_entry'),
+          ),
         _ModuleId.staffManager => const SocietyAdminStaffManagerPage(),
         _ModuleId.moveInOut => const SocietyAdminMoveInOutPage(),
         _ModuleId.parking => const SocietyAdminParkingPage(),
@@ -330,6 +416,7 @@ class _SocietyAdminHomePageState extends State<SocietyAdminHomePage> {
           style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         actions: [
+          const NotificationBellButton(),
           IconButton(
             tooltip: 'Sign out',
             onPressed: _signOut,
@@ -383,11 +470,15 @@ class _DashboardTab extends StatelessWidget {
   const _DashboardTab({
     required this.onOpenModule,
     required this.onOpenFinance,
+    required this.canAccessModule,
+    required this.showFinance,
     this.adsRepository,
   });
 
   final ValueChanged<_SocietyAdminModule> onOpenModule;
   final VoidCallback onOpenFinance;
+  final bool Function(_ModuleId) canAccessModule;
+  final bool showFinance;
   final SocietyAdminAdsRepository? adsRepository;
 
   void _open(_ModuleId id) {
@@ -396,124 +487,142 @@ class _DashboardTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final quickActions = <Widget>[
+      if (canAccessModule(_ModuleId.gatekeeper))
+        _DashboardActionCard(
+          title: 'Gatekeeper',
+          subtitle: 'Visitors and security',
+          icon: Icons.shield_outlined,
+          tint: AppColors.blueTint,
+          iconColor: AppColors.iconBlue,
+          onTap: () => _open(_ModuleId.gatekeeper),
+        ),
+      if (canAccessModule(_ModuleId.unitsUsers))
+        _DashboardActionCard(
+          title: 'Units & Users',
+          subtitle: 'Homes and residents',
+          icon: Icons.apartment_outlined,
+          tint: AppColors.primaryTint,
+          iconColor: AppColors.primary,
+          onTap: () => _open(_ModuleId.unitsUsers),
+        ),
+      if (canAccessModule(_ModuleId.helpdesk))
+        _DashboardActionCard(
+          title: 'Helpdesk',
+          subtitle: 'Requests and support',
+          icon: Icons.support_agent_rounded,
+          tint: AppColors.purpleTint,
+          iconColor: AppColors.iconPurple,
+          onTap: () => _open(_ModuleId.helpdesk),
+        ),
+      if (canAccessModule(_ModuleId.staffManager))
+        _DashboardActionCard(
+          title: 'Staff Manager',
+          subtitle: 'Staff and records',
+          icon: Icons.badge_outlined,
+          tint: AppColors.greenTint,
+          iconColor: AppColors.iconGreen,
+          onTap: () => _open(_ModuleId.staffManager),
+        ),
+    ];
+    final communityActions = <Widget>[
+      if (canAccessModule(_ModuleId.moveInOut))
+        _DashboardActionCard(
+          title: 'Move In/Out',
+          subtitle: 'Resident move requests',
+          icon: Icons.local_shipping_outlined,
+          tint: AppColors.amberTint,
+          iconColor: AppColors.iconAmber,
+          onTap: () => _open(_ModuleId.moveInOut),
+        ),
+      if (canAccessModule(_ModuleId.construction))
+        _DashboardActionCard(
+          title: 'Construction',
+          subtitle: 'Progress and updates',
+          icon: Icons.construction_rounded,
+          tint: AppColors.slateTint,
+          iconColor: AppColors.iconSlate,
+          onTap: () => _open(_ModuleId.construction),
+        ),
+      if (canAccessModule(_ModuleId.amenityEvent))
+        _DashboardActionCard(
+          title: 'Amenity & Event',
+          subtitle: 'Bookings and events',
+          icon: Icons.celebration_outlined,
+          tint: AppColors.purpleTint,
+          iconColor: AppColors.iconPurple,
+          onTap: () => _open(_ModuleId.amenityEvent),
+        ),
+      if (canAccessModule(_ModuleId.announcements))
+        _DashboardActionCard(
+          title: 'Announcements',
+          subtitle: 'Society notices',
+          icon: Icons.campaign_outlined,
+          tint: AppColors.redTint,
+          iconColor: AppColors.iconRed,
+          onTap: () => _open(_ModuleId.announcements),
+        ),
+      if (canAccessModule(_ModuleId.parking))
+        _DashboardActionCard(
+          title: 'Parking',
+          subtitle: 'Slots and vehicles',
+          icon: Icons.local_parking_outlined,
+          tint: AppColors.blueTint,
+          iconColor: AppColors.iconBlue,
+          onTap: () => _open(_ModuleId.parking),
+        ),
+      if (canAccessModule(_ModuleId.managePets))
+        _DashboardActionCard(
+          title: 'Manage Pets',
+          subtitle: 'Registered society pets',
+          icon: Icons.pets_outlined,
+          tint: AppColors.amberTint,
+          iconColor: AppColors.iconAmber,
+          onTap: () => _open(_ModuleId.managePets),
+        ),
+    ];
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
       children: [
         _AdminDashboardAdsSection(repository: adsRepository),
-        const SizedBox(height: 24),
-        const _DashboardSectionHeader(
-          title: 'Quick actions',
-          subtitle: 'Go straight to the tasks you use most.',
-        ),
-        const SizedBox(height: 12),
-        GridView.count(
-          crossAxisCount: 2,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 10,
-          crossAxisSpacing: 10,
-          childAspectRatio: 1.8,
-          children: [
-            _DashboardActionCard(
-              title: 'Gatekeeper',
-              subtitle: 'Visitors and security',
-              icon: Icons.shield_outlined,
-              tint: AppColors.blueTint,
-              iconColor: AppColors.iconBlue,
-              onTap: () => _open(_ModuleId.gatekeeper),
-            ),
-            _DashboardActionCard(
-              title: 'Units & Users',
-              subtitle: 'Homes and residents',
-              icon: Icons.apartment_outlined,
-              tint: AppColors.primaryTint,
-              iconColor: AppColors.primary,
-              onTap: () => _open(_ModuleId.unitsUsers),
-            ),
-            _DashboardActionCard(
-              title: 'Helpdesk',
-              subtitle: 'Requests and support',
-              icon: Icons.support_agent_rounded,
-              tint: AppColors.purpleTint,
-              iconColor: AppColors.iconPurple,
-              onTap: () => _open(_ModuleId.helpdesk),
-            ),
-            _DashboardActionCard(
-              title: 'Staff Manager',
-              subtitle: 'Staff and records',
-              icon: Icons.badge_outlined,
-              tint: AppColors.greenTint,
-              iconColor: AppColors.iconGreen,
-              onTap: () => _open(_ModuleId.staffManager),
-            ),
-          ],
-        ),
-        const SizedBox(height: 24),
-        const _DashboardSectionHeader(
-          title: 'Manage your community',
-          subtitle: 'Property updates and resident services.',
-        ),
-        const SizedBox(height: 12),
-        GridView.count(
-          crossAxisCount: 2,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 10,
-          crossAxisSpacing: 10,
-          childAspectRatio: 1.8,
-          children: [
-            _DashboardActionCard(
-              title: 'Move In/Out',
-              subtitle: 'Resident move requests',
-              icon: Icons.local_shipping_outlined,
-              tint: AppColors.amberTint,
-              iconColor: AppColors.iconAmber,
-              onTap: () => _open(_ModuleId.moveInOut),
-            ),
-            _DashboardActionCard(
-              title: 'Construction',
-              subtitle: 'Progress and updates',
-              icon: Icons.construction_rounded,
-              tint: AppColors.slateTint,
-              iconColor: AppColors.iconSlate,
-              onTap: () => _open(_ModuleId.construction),
-            ),
-            _DashboardActionCard(
-              title: 'Amenity & Event',
-              subtitle: 'Bookings and events',
-              icon: Icons.celebration_outlined,
-              tint: AppColors.purpleTint,
-              iconColor: AppColors.iconPurple,
-              onTap: () => _open(_ModuleId.amenityEvent),
-            ),
-            _DashboardActionCard(
-              title: 'Announcements',
-              subtitle: 'Society notices',
-              icon: Icons.campaign_outlined,
-              tint: AppColors.redTint,
-              iconColor: AppColors.iconRed,
-              onTap: () => _open(_ModuleId.announcements),
-            ),
-            _DashboardActionCard(
-              title: 'Parking',
-              subtitle: 'Slots and vehicles',
-              icon: Icons.local_parking_outlined,
-              tint: AppColors.blueTint,
-              iconColor: AppColors.iconBlue,
-              onTap: () => _open(_ModuleId.parking),
-            ),
-            _DashboardActionCard(
-              title: 'Manage Pets',
-              subtitle: 'Registered society pets',
-              icon: Icons.pets_outlined,
-              tint: AppColors.amberTint,
-              iconColor: AppColors.iconAmber,
-              onTap: () => _open(_ModuleId.managePets),
-            ),
-          ],
-        ),
-        const SizedBox(height: 20),
-        Material(
+        if (quickActions.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          const _DashboardSectionHeader(
+            title: 'Quick actions',
+            subtitle: 'Go straight to the tasks you use most.',
+          ),
+          const SizedBox(height: 12),
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 1.8,
+            children: quickActions,
+          ),
+        ],
+        if (communityActions.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          const _DashboardSectionHeader(
+            title: 'Manage your community',
+            subtitle: 'Property updates and resident services.',
+          ),
+          const SizedBox(height: 12),
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 1.8,
+            children: communityActions,
+          ),
+        ],
+        if (showFinance) ...[
+          const SizedBox(height: 20),
+          Material(
           color: AppColors.primary,
           borderRadius: BorderRadius.circular(18),
           child: InkWell(
@@ -570,7 +679,8 @@ class _DashboardTab extends StatelessWidget {
               ),
             ),
           ),
-        ),
+          ),
+        ],
       ],
     );
   }
@@ -968,18 +1078,20 @@ class _DashboardActionCard extends StatelessWidget {
 }
 
 class _FinanceTab extends StatelessWidget {
-  const _FinanceTab({required this.onOpenModule});
+  const _FinanceTab({
+    required this.onOpenModule,
+    required this.modules,
+  });
 
   final ValueChanged<_SocietyAdminModule> onOpenModule;
+  final Iterable<_SocietyAdminModule> modules;
 
   @override
   Widget build(BuildContext context) {
     return _ModuleDirectory(
       title: 'Finance',
       description: 'View-only financial modules available to your role.',
-      modules: _societyAdminModules.where(
-        (module) => module.category == 'Back-office',
-      ),
+      modules: modules,
       onOpenModule: onOpenModule,
     );
   }
@@ -989,11 +1101,13 @@ class _MoreTab extends StatelessWidget {
   const _MoreTab({
     required this.onOpenModule,
     required this.onSignOut,
+    required this.modules,
     this.profileRepository,
   });
 
   final ValueChanged<_SocietyAdminModule> onOpenModule;
   final VoidCallback onSignOut;
+  final List<_SocietyAdminModule> modules;
   final SocietyAdminProfileRepository? profileRepository;
 
   void _openProjectSwitcher(BuildContext context) {
@@ -1055,17 +1169,18 @@ class _MoreTab extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 20),
-          for (final category in _societyAdminCategories) ...[
-            _MoreSectionLabel(category.toUpperCase()),
-            const SizedBox(height: 8),
-            _MoreMenuGroup(
-              modules: _societyAdminModules
-                  .where((module) => module.category == category)
-                  .toList(growable: false),
-              onOpenModule: onOpenModule,
-            ),
-            const SizedBox(height: 20),
-          ],
+          for (final category in _societyAdminCategories)
+            if (modules.any((module) => module.category == category)) ...[
+              _MoreSectionLabel(category.toUpperCase()),
+              const SizedBox(height: 8),
+              _MoreMenuGroup(
+                modules: modules
+                    .where((module) => module.category == category)
+                    .toList(growable: false),
+                onOpenModule: onOpenModule,
+              ),
+              const SizedBox(height: 20),
+            ],
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: SizedBox(
@@ -1561,6 +1676,7 @@ class _SocietyAdminModule {
     required this.title,
     required this.subtitle,
     required this.icon,
+    required this.accessKey,
   });
 
   final _ModuleId id;
@@ -1568,4 +1684,5 @@ class _SocietyAdminModule {
   final String title;
   final String subtitle;
   final IconData icon;
+  final String? accessKey;
 }

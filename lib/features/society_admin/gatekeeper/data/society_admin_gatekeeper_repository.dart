@@ -340,7 +340,40 @@ class SocietyAdminGatekeeperRepository {
   Future<SocietyGatekeeperOverview> loadOverview({
     required String from,
     required String to,
+    bool visitorsOnly = false,
   }) async {
+    if (visitorsOnly) {
+      late final List<SocietyGatekeeperVisitor> checkedInVisitors;
+      late final List<SocietyGatekeeperVisitor> checkedOutVisitors;
+      await Future.wait<void>([
+        _loadList(
+          'gatekeeper/visitors/checked-in',
+          SocietyGatekeeperVisitor.fromJson,
+        ).then<void>((value) => checkedInVisitors = value),
+        _loadList(
+          'gatekeeper/visitors/checked-out',
+          SocietyGatekeeperVisitor.fromJson,
+        ).then<void>((value) => checkedOutVisitors = value),
+      ]);
+      return SocietyGatekeeperOverview(
+        checkedInVisitors: checkedInVisitors,
+        checkedOutVisitors: checkedOutVisitors,
+        moveIns: const [],
+        moveOuts: const [],
+        incidents: const [],
+        patrolDays: const [],
+        usage: const SocietyGatekeeperUsage(
+          visitorsToday: 0,
+          visitorsStillInside: 0,
+          parcelsToday: 0,
+          staffStillInside: 0,
+          panicAlertsLastWeek: 0,
+          dailyVisitorIn: [],
+          dailyStaffIn: [],
+        ),
+      );
+    }
+
     late final List<SocietyGatekeeperVisitor> checkedInVisitors;
     late final List<SocietyGatekeeperVisitor> checkedOutVisitors;
     late final List<SocietyGatekeeperMoveIn> moveIns;

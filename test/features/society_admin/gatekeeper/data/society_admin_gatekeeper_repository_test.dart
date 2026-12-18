@@ -159,6 +159,62 @@ void main() {
       );
       expect(requestCount, 0);
     });
+
+    test('visitor-entry-only access fetches only visitor records', () async {
+      final requests = <String>[];
+      final client = MockClient((request) async {
+        requests.add(request.url.path);
+        return http.Response(
+          jsonEncode(
+            request.url.path.endsWith('checked-in')
+                ? [
+                    {
+                      'id': 'visitor-1',
+                      'unitLabel': 'A-101',
+                      'entryReasonName': 'Guest',
+                      'purpose': 'Delivery',
+                      'subPurpose': null,
+                      'name': 'Visitor Name',
+                      'mobileNumber': '1234567890',
+                      'vehicleNumber': null,
+                      'status': 'CHECKED_IN',
+                      'checkedInAt': '2026-12-01T10:00:00.000Z',
+                      'checkedOutAt': null,
+                      'overdue': false,
+                    },
+                  ]
+                : <Object?>[],
+          ),
+          200,
+        );
+      });
+      addTearDown(client.close);
+      final repository = SocietyAdminGatekeeperRepository(
+        api: SocietyAdminApi(
+          client: client,
+          sessionStore: _MemorySessionStore(_moderatorSession()),
+          baseUrl: Uri.parse('https://api.example.test/api'),
+        ),
+      );
+      addTearDown(repository.close);
+
+      final overview = await repository.loadOverview(
+        from: '2026-12-01',
+        to: '2026-12-01',
+        visitorsOnly: true,
+      );
+
+      expect(overview.checkedInVisitors.single.name, 'Visitor Name');
+      expect(overview.moveIns, isEmpty);
+      expect(overview.incidents, isEmpty);
+      expect(
+        requests,
+        unorderedEquals([
+          '/api/gatekeeper/visitors/checked-in',
+          '/api/gatekeeper/visitors/checked-out',
+        ]),
+      );
+    });
   });
 }
 
@@ -182,6 +238,19 @@ AuthSession _residentSession() => const AuthSession(
         role: 'RESIDENT',
         label: 'Resident',
         sublabel: 'A-101',
+      ),
+      requiresPasswordChange: false,
+    );
+
+AuthSession _moderatorSession() => const AuthSession(
+      accessToken: 'access-token',
+      refreshToken: 'refresh-token',
+      profile: AuthProfile(
+        key: 'staff:1',
+        role: 'MODERATOR',
+        label: 'Office Staff',
+        sublabel: 'Coordinator',
+        hasAdminAccess: true,
       ),
       requiresPasswordChange: false,
     );

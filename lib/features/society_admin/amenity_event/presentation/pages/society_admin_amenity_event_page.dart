@@ -10,9 +10,11 @@ class SocietyAdminAmenityEventPage extends StatefulWidget {
   const SocietyAdminAmenityEventPage({
     super.key,
     this.repository,
-  });
+    this.initialTabIndex = 0,
+  }) : assert(initialTabIndex >= 0 && initialTabIndex < 2);
 
   final SocietyAdminAmenityEventRepository? repository;
+  final int initialTabIndex;
 
   @override
   State<SocietyAdminAmenityEventPage> createState() =>
@@ -53,6 +55,7 @@ class _SocietyAdminAmenityEventPageState
   @override
   Widget build(BuildContext context) => DefaultTabController(
         length: 2,
+        initialIndex: widget.initialTabIndex,
         child: Scaffold(
           backgroundColor: AppColors.background,
           appBar: AppBar(

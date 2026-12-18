@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart'; // 👈 Import Google Fonts
 import 'core/constants/app_colors.dart';
 import 'core/constants/app_strings.dart';
+import 'features/notifications/data/firebase_push_service.dart';
 import 'routes/app_routes.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await FirebasePushService.instance.initialize();
   runApp(const MyApp());
 }
 
@@ -14,6 +17,7 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: FirebasePushService.navigatorKey,
       title: AppStrings.appName,
       debugShowCheckedModeBanner: false,
 

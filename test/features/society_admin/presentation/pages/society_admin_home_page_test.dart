@@ -91,6 +91,39 @@ void main() {
     },
   );
 
+  testWidgets('limits Admin App Access modules and denies restricted tabs',
+      (tester) async {
+    final client = _profileClient();
+    addTearDown(client.close);
+    final profileRepository = _createProfileRepository(client);
+    addTearDown(profileRepository.close);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SocietyAdminHomePage(
+          isAdminAccess: true,
+          assignedModules: const {'helpdesk'},
+          profileRepository: profileRepository,
+          adsRepository: _createAdsRepository(client),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Helpdesk'), findsWidgets);
+    expect(find.text('Units & Users'), findsNothing);
+    expect(find.text('Gatekeeper'), findsNothing);
+
+    await tester.tap(find.text('Finance').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Access Denied'), findsWidgets);
+    expect(
+      find.text('Your account does not have permission to access Finance.'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('uses a compact Units label in bottom navigation', (
     tester,
   ) async {

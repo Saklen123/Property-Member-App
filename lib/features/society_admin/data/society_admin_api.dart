@@ -131,9 +131,12 @@ class SocietyAdminApi {
           'Your session has expired. Please sign in again.',
         );
       }
-      if (session.profile.role != 'SOCIETY_ADMIN') {
+      final isAdminAccess =
+          session.profile.role == 'MODERATOR' &&
+              session.profile.hasAdminAccess == true;
+      if (session.profile.role != 'SOCIETY_ADMIN' && !isAdminAccess) {
         throw const SocietyAdminApiException(
-          'These modules are only available to Society Admin accounts.',
+          'These modules are only available to Society Admin or Admin App Access accounts.',
         );
       }
       return session;

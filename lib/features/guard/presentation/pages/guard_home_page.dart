@@ -5,8 +5,11 @@ import 'package:flutter/material.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../features/auth/data/auth_models.dart';
 import '../../../../features/auth/data/auth_session_store.dart';
+import '../../../notifications/data/firebase_push_service.dart';
+import '../../../notifications/presentation/guard_notification_navigation_request.dart';
 import '../../../../routes/app_routes.dart';
 import '../../data/guard_repository.dart';
+import '../../../notifications/presentation/notification_inbox_page.dart';
 import '../widgets/guard_tabs.dart';
 
 class GuardHomePage extends StatefulWidget {
@@ -31,18 +34,42 @@ class _GuardHomePageState extends State<GuardHomePage> {
   bool _gateRequestFailed = false;
   bool _signingOut = false;
   bool _gateConfirmed = false;
+  bool _pendingVisitorNotification = false;
 
   @override
   void initState() {
     super.initState();
     _repository = widget.repository ?? GuardRepository();
+    GuardNotificationNavigationRequest.visitorTabRequests
+        .addListener(_openVisitorsFromNotification);
+    _openVisitorsFromNotification();
     _restoreSession();
   }
 
   @override
   void dispose() {
+    GuardNotificationNavigationRequest.visitorTabRequests
+        .removeListener(_openVisitorsFromNotification);
     _repository.close();
     super.dispose();
+  }
+
+  void _openVisitorsFromNotification() {
+    if (!mounted) return;
+    if (GuardNotificationNavigationRequest.visitorTabRequests.value == 0) {
+      return;
+    }
+    GuardNotificationNavigationRequest.acknowledgeVisitorTabRequest();
+    final gateIsAvailable = _gates.any((gate) => gate.id == _gateId);
+    setState(() {
+      _tabIndex = 2;
+      if (_gateConfirmed || gateIsAvailable) {
+        _gateConfirmed = true;
+        _pendingVisitorNotification = false;
+      } else {
+        _pendingVisitorNotification = true;
+      }
+    });
   }
 
   Future<void> _restoreSession() async {
@@ -94,6 +121,10 @@ class _GuardHomePageState extends State<GuardHomePage> {
       setState(() {
         _gates = gates;
         _gateId = selectedGateId;
+        if (_pendingVisitorNotification && selectedGateId != null) {
+          _gateConfirmed = true;
+          _pendingVisitorNotification = false;
+        }
         _startupError = null;
         _loadingGates = false;
         _gateRequestFailed = false;
@@ -119,6 +150,7 @@ class _GuardHomePageState extends State<GuardHomePage> {
     setState(() => _signingOut = true);
     try {
       await _repository.endShift();
+      await FirebasePushService.instance.onSessionEnded();
       await _authStore.clear();
       if (!mounted) return;
       Navigator.of(context).pushNamedAndRemoveUntil(
@@ -145,7 +177,10 @@ class _GuardHomePageState extends State<GuardHomePage> {
   void _continueWithGate() {
     final gateId = _gateId;
     if (gateId == null) return;
-    setState(() => _gateConfirmed = true);
+    setState(() {
+      _gateConfirmed = true;
+      _pendingVisitorNotification = false;
+    });
   }
 
   @override
@@ -229,6 +264,7 @@ class _GuardHomePageState extends State<GuardHomePage> {
           ],
         ),
         actions: [
+          const NotificationBellButton(),
           if (_loadingGates)
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 20),

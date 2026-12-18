@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../../../features/auth/data/auth_models.dart';
 import '../../../../features/auth/data/auth_session_store.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../routes/app_routes.dart';
+import '../../../notifications/data/firebase_push_service.dart';
 
 class SplashPage extends StatefulWidget {
   const SplashPage({super.key});
@@ -72,6 +75,13 @@ class _SplashPageState extends State<SplashPage>
               _ => AppRoutes.login,
             };
       Navigator.pushReplacementNamed(context, route);
+      if (session != null) {
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => unawaited(
+            FirebasePushService.instance.onSessionChanged(session),
+          ),
+        );
+      }
     } on AuthException catch (error) {
       if (!mounted) return;
       final messenger = ScaffoldMessenger.of(context);

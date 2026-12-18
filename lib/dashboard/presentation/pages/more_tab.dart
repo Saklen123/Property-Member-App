@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:jinanam_property_member/features/notifications/data/firebase_push_service.dart';
 import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:jinanam_property_member/features/auth/data/auth_models.dart';
@@ -503,6 +504,7 @@ class MoreTab extends StatelessWidget {
                 height: 48,
                 child: OutlinedButton.icon(
                   onPressed: () async {
+                    await FirebasePushService.instance.onSessionEnded();
                     try {
                       await SecureAuthSessionStore().clear();
                     } on AuthException catch (error) {

@@ -8,9 +8,11 @@ class ResidentAmenityEventPage extends StatefulWidget {
   const ResidentAmenityEventPage({
     super.key,
     this.repository,
-  });
+    this.initialTabIndex = 0,
+  }) : assert(initialTabIndex >= 0 && initialTabIndex < 2);
 
   final ResidentAmenityEventRepository? repository;
+  final int initialTabIndex;
 
   @override
   State<ResidentAmenityEventPage> createState() =>
@@ -46,8 +48,11 @@ class _ResidentAmenityEventPageState extends State<ResidentAmenityEventPage>
   void initState() {
     super.initState();
     _repository = widget.repository ?? ResidentAmenityEventRepository();
-    _tabController = TabController(length: 2, vsync: this)
-      ..addListener(() {
+    _tabController = TabController(
+      length: 2,
+      initialIndex: widget.initialTabIndex,
+      vsync: this,
+    )..addListener(() {
         if (mounted) setState(() {});
       });
     _refresh();

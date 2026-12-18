@@ -476,7 +476,7 @@ class GuardVisitorTab extends StatefulWidget {
   State<GuardVisitorTab> createState() => _GuardVisitorTabState();
 }
 
-enum _VisitorMode { register, pending, inside, history }
+enum _VisitorMode { register, pending, inside, upcoming, history }
 
 class _GuardVisitorTabState extends State<GuardVisitorTab> {
   final _formKey = GlobalKey<FormState>();
@@ -489,6 +489,7 @@ class _GuardVisitorTabState extends State<GuardVisitorTab> {
 
   List<GuardUnit> _units = const [];
   List<GuardVisitor> _visitors = const [];
+  List<GuardUpcomingVisitor> _upcomingVisitors = const [];
   String? _unitId;
   String? _purpose;
   String? _subPurpose;
@@ -501,9 +502,14 @@ class _GuardVisitorTabState extends State<GuardVisitorTab> {
   bool _loadingVisitors = false;
   bool _submitting = false;
   bool _uploadingPhoto = false;
+  bool _lookingUpVisitor = false;
   String? _error;
   String? _unitError;
   String? _lookupError;
+  String? _lookupMessage;
+  String? _visitorCode;
+  String? _expectedVisitorId;
+  List<GuardVisitorLookup> _lookupMatches = const [];
   String? _workingVisitorId;
   Timer? _pollTimer;
 
@@ -567,28 +573,45 @@ class _GuardVisitorTabState extends State<GuardVisitorTab> {
       _error = null;
     });
     try {
+      if (_mode == _VisitorMode.upcoming) {
+        final upcomingVisitors = await widget.repository.loadUpcomingVisitors();
+        if (!mounted) return;
+        setState(() {
+          _visitors = const [];
+          _upcomingVisitors = upcomingVisitors;
+          _loadingVisitors = false;
+        });
+        return;
+      }
       final visitors = switch (_mode) {
         _VisitorMode.pending => await widget.repository.loadPendingVisitors(),
         _VisitorMode.inside => await widget.repository.loadVisitorsInside(),
         _VisitorMode.history =>
           await widget.repository.loadCheckedOutVisitors(),
-        _VisitorMode.register => const <GuardVisitor>[],
+        _VisitorMode.register ||
+        _VisitorMode.upcoming =>
+          const <GuardVisitor>[],
       };
       if (!mounted) return;
       setState(() {
         _visitors = visitors;
+        _upcomingVisitors = const [];
         _loadingVisitors = false;
       });
     } on GuardException catch (error) {
       if (!mounted) return;
       setState(() {
         _error = error.message;
+        _visitors = const [];
+        _upcomingVisitors = const [];
         _loadingVisitors = false;
       });
     } on FormatException catch (error) {
       if (!mounted) return;
       setState(() {
         _error = 'Invalid visitor response: ${error.message}';
+        _visitors = const [];
+        _upcomingVisitors = const [];
         _loadingVisitors = false;
       });
     }
@@ -702,6 +725,7 @@ class _GuardVisitorTabState extends State<GuardVisitorTab> {
       setState(() => _error = 'A visitor photo is required before submission.');
       return;
     }
+    final isPreApproved = _expectedVisitorId != null;
     setState(() {
       _submitting = true;
       _uploadingPhoto = true;
@@ -728,11 +752,13 @@ class _GuardVisitorTabState extends State<GuardVisitorTab> {
             ? null
             : _noteController.text.trim(),
         numberOfGuests: _guestCount,
+        visitorCode: _visitorCode,
+        expectedVisitorId: _expectedVisitorId,
       );
       if (!mounted) return;
       setState(() {
         _submitting = false;
-        _mode = _VisitorMode.pending;
+        _mode = isPreApproved ? _VisitorMode.inside : _VisitorMode.pending;
         _visitors = const [];
         _formVersion++;
         _nameController.clear();
@@ -746,9 +772,19 @@ class _GuardVisitorTabState extends State<GuardVisitorTab> {
         _unitError = null;
         _purpose = null;
         _subPurpose = null;
+        _visitorCode = null;
+        _expectedVisitorId = null;
+        _lookupMessage = null;
+        _lookupError = null;
+        _lookupMatches = const [];
+        _codeController.clear();
       });
       _syncPolling();
-      _message('Visitor sent to the resident for approval.');
+      _message(
+        isPreApproved
+            ? 'Pre-approved visitor checked in.'
+            : 'Visitor sent to the resident for approval.',
+      );
       await _loadVisitors();
     } on GuardException catch (error) {
       if (!mounted) return;
@@ -767,45 +803,98 @@ class _GuardVisitorTabState extends State<GuardVisitorTab> {
     }
   }
 
-  Future<void> _checkInByCode() async {
-    final code = _codeController.text.trim();
-    if (code.isEmpty) {
+  Future<void> _lookupVisitorByCode() async {
+    final query = _codeController.text.trim();
+    if (query.isEmpty) {
       setState(() => _lookupError = 'Enter a visitor pass code.');
       return;
     }
-    if (widget.gateId == null) {
-      setState(() => _lookupError = 'Select your gate before checking in.');
-      return;
-    }
     setState(() {
-      _submitting = true;
+      _lookingUpVisitor = true;
       _lookupError = null;
+      _lookupMessage = null;
+      _lookupMatches = const [];
+      _visitorCode = null;
+      _expectedVisitorId = null;
     });
     try {
-      await widget.repository.checkInVisitorByCode(code, gateId: widget.gateId);
+      final matches = await widget.repository.lookupVisitors(query);
       if (!mounted) return;
-      _codeController.clear();
-      setState(() {
-        _submitting = false;
-        _mode = _VisitorMode.inside;
-        _visitors = const [];
-      });
-      _syncPolling();
-      _message('Pre-approved visitor checked in.');
-      await _loadVisitors();
+      if (matches.isEmpty) {
+        setState(() {
+          _lookupError = 'No visitor found for this code or mobile number.';
+        });
+      } else if (matches.length == 1) {
+        _applyVisitorLookup(matches.single);
+      } else {
+        setState(() {
+          _lookupMatches = matches;
+          _lookupMessage = 'Multiple matches found — choose one.';
+        });
+      }
     } on GuardException catch (error) {
       if (!mounted) return;
-      setState(() {
-        _lookupError = error.message;
-        _submitting = false;
-      });
+      setState(() => _lookupError = error.message);
     } on FormatException catch (error) {
       if (!mounted) return;
-      setState(() {
-        _lookupError = 'Invalid visitor response: ${error.message}';
-        _submitting = false;
-      });
+      setState(
+        () =>
+            _lookupError = 'Invalid visitor lookup response: ${error.message}',
+      );
+    } finally {
+      if (mounted) setState(() => _lookingUpVisitor = false);
     }
+  }
+
+  void _applyVisitorLookup(GuardVisitorLookup visitor) {
+    if (!_displayableUnits.any((unit) => unit.id == visitor.unitId)) {
+      setState(() {
+        _lookupError =
+            'The visitor pass belongs to a unit unavailable at this gate.';
+      });
+      return;
+    }
+
+    final purposeIsKnown = visitorPurposes.contains(visitor.purpose);
+    final purpose = purposeIsKnown ? visitor.purpose : 'Other';
+    final storedSubPurpose = visitor.subPurpose?.trim() ?? '';
+    final knownSubPurposes =
+        visitorSubPurposeOptions[visitor.purpose] ?? const <String>[];
+    final subPurposeIsKnown = knownSubPurposes.contains(storedSubPurpose);
+    final subPurpose = storedSubPurpose.isEmpty
+        ? null
+        : subPurposeIsKnown
+            ? storedSubPurpose
+            : 'Other';
+    final customPurpose = !purposeIsKnown
+        ? visitor.purpose
+        : storedSubPurpose.isNotEmpty && !subPurposeIsKnown
+            ? storedSubPurpose
+            : '';
+
+    setState(() {
+      _unitId = visitor.unitId;
+      _unitError = null;
+      _nameController.text = visitor.visitorName;
+      _mobileNumber = '${visitor.countryCode} ${visitor.mobileNumber}'.trim();
+      _vehicleController.text = visitor.vehicleNumber?.trim() ?? '';
+      _noteController.text = visitor.notes?.trim() ?? '';
+      _guestCount = visitor.numberOfGuests < 1 ? 1 : visitor.numberOfGuests;
+      _purpose = purpose;
+      _subPurpose = subPurpose;
+      _customPurposeController.text = customPurpose;
+      _expectedVisitorId =
+          visitor.source == 'PRE_APPROVED' ? visitor.expectedVisitorId : null;
+      _visitorCode = visitor.visitorCode?.trim().isNotEmpty == true
+          ? visitor.visitorCode!.trim()
+          : null;
+      _lookupMatches = const [];
+      _lookupError = null;
+      _lookupMessage = visitor.source == 'PRE_APPROVED'
+          ? 'Pre-approved pass loaded for ${visitor.visitorName} (${visitor.unitLabel}) — capture a photo and submit.'
+          : 'Returning visitor details loaded for ${visitor.visitorName} (${visitor.unitLabel}) — capture a photo and submit.';
+      _codeController.clear();
+    });
   }
 
   Future<void> _visitorAction(
@@ -862,6 +951,7 @@ class _GuardVisitorTabState extends State<GuardVisitorTab> {
       _mode = mode;
       _searchController.clear();
       _visitors = const [];
+      _upcomingVisitors = const [];
       _error = null;
     });
     if (mode != _VisitorMode.register) unawaited(_loadVisitors());
@@ -951,6 +1041,14 @@ class _GuardVisitorTabState extends State<GuardVisitorTab> {
           visitor.mobileNumber.contains(query) ||
           visitor.unitLabel.toLowerCase().contains(query);
     }).toList(growable: false);
+    final filteredUpcomingVisitors = _upcomingVisitors.where((visitor) {
+      final unitLabel = _unitLabelFor(visitor.unitId);
+      return query.isEmpty ||
+          visitor.expectedName.toLowerCase().contains(query) ||
+          (visitor.phone ?? '').contains(query) ||
+          unitLabel.toLowerCase().contains(query) ||
+          (visitor.visitorCode ?? '').toLowerCase().contains(query);
+    }).toList(growable: false);
 
     return RefreshIndicator(
       onRefresh: () =>
@@ -984,6 +1082,11 @@ class _GuardVisitorTabState extends State<GuardVisitorTab> {
                   icon: Icon(Icons.login_rounded),
                 ),
                 ButtonSegment(
+                  value: _VisitorMode.upcoming,
+                  label: Text('Upcoming Visitor'),
+                  icon: Icon(Icons.event_available_outlined),
+                ),
+                ButtonSegment(
                   value: _VisitorMode.history,
                   label: Text('History'),
                   icon: Icon(Icons.history_rounded),
@@ -997,11 +1100,20 @@ class _GuardVisitorTabState extends State<GuardVisitorTab> {
           const SizedBox(height: 16),
           if (_mode == _VisitorMode.register)
             _buildRegistration()
+          else if (_mode == _VisitorMode.upcoming)
+            _buildUpcomingVisitorList(filteredUpcomingVisitors)
           else
             _buildVisitorList(filteredVisitors),
         ],
       ),
     );
+  }
+
+  String _unitLabelFor(String unitId) {
+    for (final unit in _units) {
+      if (unit.id == unitId) return unit.label;
+    }
+    return 'Unit unavailable';
   }
 
   Widget _buildRegistration() {
@@ -1018,7 +1130,7 @@ class _GuardVisitorTabState extends State<GuardVisitorTab> {
               ),
               const SizedBox(height: 6),
               const Text(
-                'Enter the resident pass code to check in a pre-approved visitor.',
+                'Enter a visitor pass code or mobile number to load visitor details.',
                 style: TextStyle(color: AppColors.grey, fontSize: 12),
               ),
               const SizedBox(height: 12),
@@ -1026,24 +1138,50 @@ class _GuardVisitorTabState extends State<GuardVisitorTab> {
                 children: [
                   Expanded(
                     child: TextField(
+                      key: const ValueKey('visitor-lookup-code'),
                       controller: _codeController,
                       textCapitalization: TextCapitalization.characters,
+                      onSubmitted: (_) => _lookupVisitorByCode(),
+                      onChanged: (_) {
+                        setState(() {
+                          _lookupError = null;
+                          _lookupMessage = null;
+                          _lookupMatches = const [];
+                          _visitorCode = null;
+                          _expectedVisitorId = null;
+                        });
+                      },
                       style: const TextStyle(
                         fontSize: 14,
                         color: AppColors.black,
                       ),
                       decoration: _visitorInputDecoration(
-                        hintText: 'Visitor pass code',
+                        hintText: 'Pass code or mobile number',
                       ),
                     ),
                   ),
                   const SizedBox(width: 9),
                   FilledButton(
-                    onPressed: _submitting ? null : _checkInByCode,
-                    child: const Text('Check in'),
+                    onPressed:
+                        _loadingLookups || _lookingUpVisitor || _submitting
+                            ? null
+                            : _lookupVisitorByCode,
+                    child: Text(
+                      _lookingUpVisitor ? 'Fetching...' : 'Fetch details',
+                    ),
                   ),
                 ],
               ),
+              if (_lookupMessage != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _lookupMessage!,
+                  style: const TextStyle(
+                    color: AppColors.primary,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
               if (_lookupError != null) ...[
                 const SizedBox(height: 8),
                 Text(
@@ -1054,6 +1192,43 @@ class _GuardVisitorTabState extends State<GuardVisitorTab> {
             ],
           ),
         ),
+        if (_lookupMatches.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          _CardSurface(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Multiple matches found — choose one',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                for (final visitor in _lookupMatches)
+                  ListTile(
+                    key: ValueKey('visitor-lookup-match-${visitor.id}'),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(visitor.visitorName),
+                    subtitle: Text(
+                      '${visitor.unitLabel} · ${visitor.countryCode} ${visitor.mobileNumber}',
+                    ),
+                    trailing: Text(
+                      visitor.source == 'PRE_APPROVED'
+                          ? 'Pre-approved'
+                          : 'History',
+                      style: const TextStyle(
+                        color: AppColors.grey,
+                        fontSize: 11,
+                      ),
+                    ),
+                    onTap: () => _applyVisitorLookup(visitor),
+                  ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
         _CardSurface(
           child: Form(
@@ -1371,6 +1546,7 @@ class _GuardVisitorTabState extends State<GuardVisitorTab> {
     final title = switch (_mode) {
       _VisitorMode.pending => 'Waiting for resident approval',
       _VisitorMode.inside => 'Currently inside',
+      _VisitorMode.upcoming => 'Upcoming visitors',
       _VisitorMode.history => 'Checked-out history',
       _VisitorMode.register => '',
     };
@@ -1401,12 +1577,16 @@ class _GuardVisitorTabState extends State<GuardVisitorTab> {
           _EmptyPanel(
             icon: _mode == _VisitorMode.pending
                 ? Icons.hourglass_empty_rounded
-                : Icons.people_outline,
+                : _mode == _VisitorMode.upcoming
+                    ? Icons.event_available_outlined
+                    : Icons.people_outline,
             title: _mode == _VisitorMode.pending
                 ? 'No pending approvals'
                 : _mode == _VisitorMode.inside
                     ? 'No visitors inside'
-                    : 'No visitor history',
+                    : _mode == _VisitorMode.upcoming
+                        ? 'No upcoming visitors'
+                        : 'No visitor history',
             message: 'Pull down to refresh this list.',
           )
         else
@@ -1427,6 +1607,52 @@ class _GuardVisitorTabState extends State<GuardVisitorTab> {
               ),
               onDecline: () => _declineVisitor(visitor),
             ),
+          ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              _error!,
+              style: const TextStyle(color: AppColors.error, fontSize: 12),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildUpcomingVisitorList(List<GuardUpcomingVisitor> visitors) {
+    if (_error != null && visitors.isEmpty && !_loadingVisitors) {
+      return _ErrorPanel(message: _error!, onRetry: _loadVisitors);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _SearchField(
+          controller: _searchController,
+          hint: 'Search upcoming visitor or unit',
+          onChanged: (_) => setState(() {}),
+        ),
+        const SizedBox(height: 12),
+        const Text(
+          'Visitors expected at this gate',
+          style: TextStyle(
+            color: AppColors.black,
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (_loadingVisitors && visitors.isEmpty)
+          const _LoadingIndicator()
+        else if (visitors.isEmpty)
+          const _EmptyPanel(
+            icon: Icons.event_available_outlined,
+            title: 'No upcoming visitors',
+            message: 'Pull down to refresh this list.',
+          )
+        else
+          ...visitors.map(
+            (visitor) => _UpcomingVisitorCard(visitor: visitor),
           ),
         if (_error != null)
           Padding(
@@ -1574,6 +1800,267 @@ class _GuardUnitPickerSheetState extends State<_GuardUnitPickerSheet> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _UpcomingVisitorCard extends StatelessWidget {
+  const _UpcomingVisitorCard({required this.visitor});
+
+  final GuardUpcomingVisitor visitor;
+
+  @override
+  Widget build(BuildContext context) {
+    final unitLabel =
+        visitor.unitLabel.isNotEmpty ? visitor.unitLabel : visitor.unitId;
+    final details = [
+      if (visitor.purpose?.trim().isNotEmpty == true) visitor.purpose!.trim(),
+      if (visitor.vehicleNumber?.trim().isNotEmpty == true)
+        visitor.vehicleNumber!.trim(),
+      if (visitor.guestCount != null) '${visitor.guestCount} guests',
+    ];
+
+    return _CardSurface(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: EdgeInsets.zero,
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          key: ValueKey('upcoming-visitor-${visitor.id}'),
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => _GuardUpcomingVisitorDetailsPage(
+                visitor: visitor,
+              ),
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const _AvatarIcon(
+                      icon: Icons.person_outline,
+                      tint: AppColors.purpleTint,
+                      color: AppColors.iconPurple,
+                    ),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            visitor.expectedName,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text.rich(
+                            TextSpan(
+                              children: [
+                                TextSpan(text: unitLabel),
+                                if (visitor.phone?.trim().isNotEmpty == true)
+                                  WidgetSpan(
+                                    alignment: PlaceholderAlignment.middle,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(left: 6),
+                                      child: InkWell(
+                                        key: ValueKey(
+                                          'call-upcoming-visitor-${visitor.id}',
+                                        ),
+                                        borderRadius: BorderRadius.circular(4),
+                                        onTap: () => unawaited(
+                                          _dialPhone(
+                                            context,
+                                            visitor.phone!.trim(),
+                                          ),
+                                        ),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            vertical: 3,
+                                            horizontal: 2,
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(
+                                                Icons.call_outlined,
+                                                size: 13,
+                                                color: AppColors.primary,
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Text(
+                                                visitor.phone!.trim(),
+                                                style: const TextStyle(
+                                                  color: AppColors.primary,
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.grey,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Expected ${_formatExpectedVisit(visitor.expectedDate, visitor.expectedTime)}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.grey,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const _StatusPill(
+                      label: 'Upcoming',
+                      color: AppColors.primary,
+                    ),
+                  ],
+                ),
+                if (details.isNotEmpty) ...[
+                  const SizedBox(height: 9),
+                  Text(
+                    details.join('  ·  '),
+                    style: const TextStyle(fontSize: 12, color: AppColors.grey),
+                  ),
+                ],
+                if (visitor.visitorCode?.trim().isNotEmpty == true) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Pass code: ${visitor.visitorCode!.trim()}',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppColors.grey,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GuardUpcomingVisitorDetailsPage extends StatelessWidget {
+  const _GuardUpcomingVisitorDetailsPage({required this.visitor});
+
+  final GuardUpcomingVisitor visitor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        backgroundColor: AppColors.primary,
+        foregroundColor: Colors.white,
+        title: const Text('Visitor details'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          _CardSurface(
+            child: Row(
+              children: [
+                const _AvatarIcon(
+                  icon: Icons.person_outline,
+                  tint: AppColors.purpleTint,
+                  color: AppColors.iconPurple,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    visitor.expectedName,
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const _StatusPill(
+                  label: 'Upcoming',
+                  color: AppColors.primary,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          _CardSurface(
+            child: Column(
+              children: [
+                _ProfileDetail(
+                  label: 'Resident unit',
+                  value: visitor.unitLabel.isNotEmpty
+                      ? visitor.unitLabel
+                      : visitor.unitId,
+                ),
+                _ProfileDetail(
+                  label: 'Expected',
+                  value: _formatExpectedVisit(
+                    visitor.expectedDate,
+                    visitor.expectedTime,
+                  ),
+                ),
+                if (visitor.purpose?.trim().isNotEmpty == true)
+                  _ProfileDetail(
+                    label: 'Purpose',
+                    value: visitor.purpose!.trim(),
+                  ),
+                if (visitor.guestCount != null)
+                  _ProfileDetail(
+                    label: 'Guests',
+                    value: visitor.guestCount.toString(),
+                  ),
+                if (visitor.vehicleNumber?.trim().isNotEmpty == true)
+                  _ProfileDetail(
+                    label: 'Vehicle',
+                    value: visitor.vehicleNumber!.trim(),
+                  ),
+                if (visitor.visitorCode?.trim().isNotEmpty == true)
+                  _ProfileDetail(
+                    label: 'Pass code',
+                    value: visitor.visitorCode!.trim(),
+                  ),
+                if (visitor.phone?.trim().isNotEmpty == true)
+                  Material(
+                    color: Colors.transparent,
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(
+                        Icons.call_outlined,
+                        color: AppColors.primary,
+                      ),
+                      title: const Text('Phone'),
+                      subtitle: Text(visitor.phone!.trim()),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => unawaited(
+                        _dialPhone(context, visitor.phone!.trim()),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -3065,6 +3552,17 @@ String _formatDate(String value) {
   final minute = date.minute.toString().padLeft(2, '0');
   final period = date.hour < 12 ? 'AM' : 'PM';
   return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year} $hour:$minute $period';
+}
+
+String _formatExpectedVisit(String? dateValue, String? timeValue) {
+  final date = dateValue == null ? null : DateTime.tryParse(dateValue);
+  final dateLabel = date == null
+      ? dateValue ?? 'Not specified'
+      : '${date.day.toString().padLeft(2, '0')}/'
+          '${date.month.toString().padLeft(2, '0')}/${date.year}';
+  final time = timeValue?.trim() ?? '';
+  if (time.isEmpty) return dateLabel;
+  return '$dateLabel, ${time.length >= 5 ? time.substring(0, 5) : time}';
 }
 
 Future<void> _dialPhone(BuildContext context, String phone) async {

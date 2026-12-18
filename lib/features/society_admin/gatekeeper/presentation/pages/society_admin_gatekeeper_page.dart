@@ -5,7 +5,12 @@ import '../../../data/society_admin_api.dart';
 import '../../data/society_admin_gatekeeper_repository.dart';
 
 class SocietyAdminGatekeeperPage extends StatefulWidget {
-  const SocietyAdminGatekeeperPage({super.key});
+  const SocietyAdminGatekeeperPage({
+    super.key,
+    this.visitorEntryOnly = false,
+  });
+
+  final bool visitorEntryOnly;
 
   @override
   State<SocietyAdminGatekeeperPage> createState() =>
@@ -38,7 +43,11 @@ class _SocietyAdminGatekeeperPageState
   String get _toText => _dateText(_to);
 
   Future<SocietyGatekeeperOverview> _loadOverview() =>
-      _repository.loadOverview(from: _fromText, to: _toText);
+      _repository.loadOverview(
+        from: _fromText,
+        to: _toText,
+        visitorsOnly: widget.visitorEntryOnly,
+      );
 
   void _reload() {
     setState(() => _overview = _loadOverview());
@@ -78,7 +87,7 @@ class _SocietyAdminGatekeeperPageState
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 5,
+      length: widget.visitorEntryOnly ? 1 : 5,
       child: Scaffold(
         backgroundColor: AppColors.background,
         appBar: AppBar(
@@ -88,31 +97,34 @@ class _SocietyAdminGatekeeperPageState
             'Gatekeeper',
             style: TextStyle(fontWeight: FontWeight.w700),
           ),
-          bottom: const TabBar(
+          bottom: TabBar(
             isScrollable: true,
             labelColor: Colors.white,
             unselectedLabelColor: Colors.white70,
             indicatorColor: AppColors.accentLight,
-            tabs: [
-              Tab(text: 'Visitors'),
-              Tab(text: 'Move In/Out'),
-              Tab(text: 'Incidents'),
-              Tab(text: 'Patrol'),
-              Tab(text: 'Usage'),
-            ],
+            tabs: widget.visitorEntryOnly
+                ? const [Tab(text: 'Visitors')]
+                : const [
+                    Tab(text: 'Visitors'),
+                    Tab(text: 'Move In/Out'),
+                    Tab(text: 'Incidents'),
+                    Tab(text: 'Patrol'),
+                    Tab(text: 'Usage'),
+                  ],
           ),
         ),
         body: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-              child: _GatekeeperDateFilter(
-                from: _fromText,
-                to: _toText,
-                onChooseFrom: () => _chooseDate(chooseStart: true),
-                onChooseTo: () => _chooseDate(chooseStart: false),
+            if (!widget.visitorEntryOnly)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                child: _GatekeeperDateFilter(
+                  from: _fromText,
+                  to: _toText,
+                  onChooseFrom: () => _chooseDate(chooseStart: true),
+                  onChooseTo: () => _chooseDate(chooseStart: false),
+                ),
               ),
-            ),
             Expanded(
               child: FutureBuilder<SocietyGatekeeperOverview>(
                 future: _overview,
@@ -129,30 +141,38 @@ class _SocietyAdminGatekeeperPageState
 
                   final data = snapshot.data!;
                   return TabBarView(
-                    children: [
-                      _VisitorsTab(
-                        checkedIn: data.checkedInVisitors,
-                        checkedOut: data.checkedOutVisitors,
-                        onRefresh: _refresh,
-                      ),
-                      _MoveInOutTab(
-                        moveIns: data.moveIns,
-                        moveOuts: data.moveOuts,
-                        onRefresh: _refresh,
-                      ),
-                      _IncidentsTab(
-                        incidents: data.incidents,
-                        onRefresh: _refresh,
-                      ),
-                      _PatrolTab(
-                        patrolDays: data.patrolDays,
-                        onRefresh: _refresh,
-                      ),
-                      _UsageTab(
-                        usage: data.usage,
-                        onRefresh: _refresh,
-                      ),
-                    ],
+                    children: widget.visitorEntryOnly
+                        ? [
+                            _VisitorsTab(
+                              checkedIn: data.checkedInVisitors,
+                              checkedOut: data.checkedOutVisitors,
+                              onRefresh: _refresh,
+                            ),
+                          ]
+                        : [
+                            _VisitorsTab(
+                              checkedIn: data.checkedInVisitors,
+                              checkedOut: data.checkedOutVisitors,
+                              onRefresh: _refresh,
+                            ),
+                            _MoveInOutTab(
+                              moveIns: data.moveIns,
+                              moveOuts: data.moveOuts,
+                              onRefresh: _refresh,
+                            ),
+                            _IncidentsTab(
+                              incidents: data.incidents,
+                              onRefresh: _refresh,
+                            ),
+                            _PatrolTab(
+                              patrolDays: data.patrolDays,
+                              onRefresh: _refresh,
+                            ),
+                            _UsageTab(
+                              usage: data.usage,
+                              onRefresh: _refresh,
+                            ),
+                          ],
                   );
                 },
               ),

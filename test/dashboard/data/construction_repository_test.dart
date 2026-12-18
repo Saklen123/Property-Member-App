@@ -75,6 +75,24 @@ void main() {
                 'after': 'COMPLETED',
                 'note': 'Work completed',
                 'createdAt': '2025-01-02T03:04:00.000Z',
+                'documents': [
+                  {
+                    'id': 'doc-1',
+                    'unitId': 'unit-1',
+                    'label': 'Registration Certificate.pdf',
+                    'fileUrl': 'https://files.example.test/certificate.pdf',
+                    'uploadedByName': 'Society Admin',
+                    'createdAt': '2025-01-02T03:04:00.000Z',
+                  },
+                  {
+                    'id': 'doc-2',
+                    'unitId': 'unit-1',
+                    'label': 'Approval.pdf',
+                    'fileUrl': 'https://files.example.test/approval.pdf',
+                    'uploadedByName': 'Society Admin',
+                    'createdAt': '2025-01-02T03:04:00.000Z',
+                  },
+                ],
               }
             ],
           '/api/construction/progress' => [
@@ -138,6 +156,10 @@ void main() {
       expect(overview.floors.single.percentage, 100);
       expect(overview.logs.single.title, 'Work completed');
       expect(overview.logs.single.actor, 'Site Manager');
+      expect(
+        overview.logs.single.documents.map((document) => document.id),
+        ['doc-1', 'doc-2'],
+      );
       final progress = overview.progress.single;
       expect(progress.myFlat?.completionPercentage, 100);
       expect(progress.wings.single.completionPercentage, 66.6);
@@ -235,73 +257,90 @@ void main() {
       client.close();
     });
 
-    test('matches unit documents to the related construction log scope', () {
-      final overview = ConstructionOverview(
-        blocks: const [],
-        units: [
-          ConstructionUnit.fromJson({
-            'id': 'unit-1',
-            'number': 'A-101',
-            'blockId': 'block-1',
-            'blockName': 'A Wing',
-            'constructionStatus': 'COMPLETED',
-            'floorId': 'floor-1',
-            'isRefuge': false,
-            'isDeleted': false,
-          }),
-          ConstructionUnit.fromJson({
-            'id': 'unit-2',
-            'number': 'A-102',
-            'blockId': 'block-1',
-            'blockName': 'A Wing',
-            'constructionStatus': 'PENDING',
-            'floorId': 'floor-1',
-            'isRefuge': false,
-            'isDeleted': false,
-          }),
-          ConstructionUnit.fromJson({
-            'id': 'unit-3',
-            'number': 'B-101',
-            'blockId': 'block-2',
-            'blockName': 'B Wing',
-            'constructionStatus': 'PENDING',
-            'floorId': 'floor-2',
-            'isRefuge': false,
-            'isDeleted': false,
-          }),
-        ],
-        floors: const [],
-        logs: const [],
-        myUnitId: null,
-        societyId: null,
-        progress: const [],
-        completionPercentage: null,
+    test('downloads update attachments through the web preview route',
+        () async {
+      final requests = <http.Request>[];
+      final client = MockClient((value) async {
+        requests.add(value);
+        return http.Response.bytes(
+          [1, 2, 3],
+          200,
+          headers: {
+            'content-type': 'application/pdf',
+            'content-disposition': 'inline; filename="certificate.pdf"',
+          },
+        );
+      });
+      final repository = ConstructionRepository(
+        client: client,
+        sessionStore: _MemorySessionStore(_residentSession()),
+        baseUrl: Uri.parse('https://api.example.test/api'),
       );
-      final documents = [
-        _constructionDocument('doc-1', 'unit-1'),
-        _constructionDocument('doc-2', 'unit-2'),
-        _constructionDocument('doc-3', 'unit-3'),
-        _constructionDocument('society-doc', null),
-      ];
+
+      final preview = await repository.downloadUpdateDocument(
+        updateId: 'update-1',
+        document: _constructionDocument('doc-1', 'unit-1'),
+        societyAdmin: false,
+        inline: true,
+      );
+      final attachment = await repository.downloadUpdateDocument(
+        updateId: 'update-1',
+        document: _constructionDocument('doc-1', 'unit-1'),
+        societyAdmin: false,
+      );
+
+      expect(requests, hasLength(2));
+      for (final request in requests) {
+        expect(
+          request.url.path,
+          '/api/construction/updates/update-1/documents/doc-1',
+        );
+        expect(request.headers['authorization'], 'Bearer access-token');
+      }
+      expect(requests[0].url.queryParameters['mode'], 'inline');
+      expect(requests[1].url.queryParameters['mode'], 'attachment');
+      expect(preview.bytes, [1, 2, 3]);
+      expect(attachment.fileName, 'certificate.pdf');
+      expect(preview.contentType, 'application/pdf');
+      repository.close();
+      client.close();
+    });
+
+    test('downloads update attachments as a server-generated ZIP', () async {
+      late http.Request request;
+      final client = MockClient((value) async {
+        request = value;
+        return http.Response.bytes(
+          [80, 75, 3, 4],
+          200,
+          headers: {
+            'content-type': 'application/zip',
+            'content-disposition':
+                'attachment; filename="update-1-documents.zip"',
+          },
+        );
+      });
+      final repository = ConstructionRepository(
+        client: client,
+        sessionStore: _MemorySessionStore(_residentSession()),
+        baseUrl: Uri.parse('https://api.example.test/api'),
+      );
+
+      final download = await repository.downloadUpdateDocumentsZip(
+        updateId: 'update-1',
+        societyAdmin: false,
+      );
 
       expect(
-        overview
-            .documentsForLog(_constructionLog('UNIT', 'unit-1'), documents)
-            .map((document) => document.id),
-        ['doc-1'],
+        request.url.path,
+        '/api/construction/updates/update-1/documents/zip',
       );
-      expect(
-        overview
-            .documentsForLog(_constructionLog('FLOOR', 'floor-1'), documents)
-            .map((document) => document.id),
-        ['doc-1', 'doc-2'],
-      );
-      expect(
-        overview
-            .documentsForLog(_constructionLog('BLOCK', 'block-1'), documents)
-            .map((document) => document.id),
-        ['doc-1', 'doc-2'],
-      );
+      expect(request.headers['authorization'], 'Bearer access-token');
+      expect(download.bytes, [80, 75, 3, 4]);
+      expect(download.fileName, 'update-1-documents.zip');
+      expect(download.contentType, 'application/zip');
+      repository.close();
+      client.close();
     });
 
     test('does not request data for a non-resident session', () async {
@@ -471,16 +510,6 @@ class _MemorySessionStore implements AuthSessionStore {
   @override
   Future<void> clear() async {}
 }
-
-ConstructionLog _constructionLog(String entityType, String entityId) =>
-    ConstructionLog.fromJson({
-      'id': 'log-1',
-      'entityType': entityType,
-      'entityId': entityId,
-      'field': 'constructionStatus',
-      'note': 'Progress update',
-      'createdAt': '2025-01-02T03:04:00.000Z',
-    });
 
 ConstructionDocument _constructionDocument(String id, String? unitId) =>
     ConstructionDocument.fromJson({

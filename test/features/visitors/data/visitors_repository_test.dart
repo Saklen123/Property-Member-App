@@ -41,6 +41,15 @@ void main() {
       expect(result.expectedVisitors.single.canEdit, isTrue);
     });
 
+    test('parses inactive expected visitors returned by the API', () {
+      final json = _expectedVisitorJson()..['status'] = 'INACTIVE';
+
+      final visitor = ResidentExpectedVisitor.fromJson(json);
+
+      expect(visitor.status, 'INACTIVE');
+      expect(visitor.canEdit, isFalse);
+    });
+
     test('loads pending visitor requests and sends approval decisions',
         () async {
       final client = MockClient((request) async {
@@ -62,7 +71,10 @@ void main() {
           case '/api/me/visitors/log-1/approve':
           case '/api/me/visitors/log-1/reject':
             expect(request.method, 'POST');
-            expect(request.body, isEmpty);
+            expect(jsonDecode(request.body), {
+              'unitId': 'unit-1',
+              'societyId': 'society-1',
+            });
             return http.Response('', 204);
           default:
             fail('Unexpected request ${request.url}');
@@ -262,6 +274,7 @@ AuthSession _session({String role = 'RESIDENT'}) => AuthSession(
         role: role,
         label: 'Resident',
         sublabel: 'Flat A-101',
+        societyId: 'society-1',
         unitId: 'unit-1',
       ),
       requiresPasswordChange: false,

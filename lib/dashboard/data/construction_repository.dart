@@ -400,6 +400,7 @@ class ConstructionLog {
     required this.after,
     required this.note,
     required this.createdAt,
+    this.documents = const [],
   });
 
   final String id;
@@ -411,6 +412,7 @@ class ConstructionLog {
   final String? after;
   final String note;
   final DateTime createdAt;
+  final List<ConstructionDocument> documents;
 
   factory ConstructionLog.fromJson(Object? value) {
     final json = _requireObject(value, 'construction log');
@@ -429,6 +431,12 @@ class ConstructionLog {
         'Invalid "createdAt" in construction log; expected a date.',
       );
     }
+    final rawDocuments = json['documents'] ?? const [];
+    if (rawDocuments is! List) {
+      throw const FormatException(
+        'Invalid "documents" in construction log; expected a list.',
+      );
+    }
 
     return ConstructionLog(
       id: _requireString(json, 'id', 'construction log'),
@@ -440,6 +448,9 @@ class ConstructionLog {
       after: optionalString('after'),
       note: _requireString(json, 'note', 'construction log'),
       createdAt: createdAt,
+      documents: rawDocuments
+          .map(ConstructionDocument.fromJson)
+          .toList(growable: false),
     );
   }
 
@@ -553,32 +564,6 @@ class ConstructionOverview {
   final String? societyId;
   final List<ConstructionProgress> progress;
   final double? completionPercentage;
-
-  List<ConstructionDocument> documentsForLog(
-    ConstructionLog log,
-    List<ConstructionDocument> documents,
-  ) {
-    final unitIds = switch (log.entityType) {
-      'UNIT' => <String>{log.entityId},
-      'FLOOR' => {
-          for (final unit in units)
-            if (unit.floorId == log.entityId) unit.id,
-        },
-      'BLOCK' => {
-          for (final unit in units)
-            if (unit.blockId == log.entityId) unit.id,
-        },
-      _ => <String>{},
-    };
-    if (unitIds.isEmpty) return const [];
-
-    return documents
-        .where(
-          (document) =>
-              document.unitId != null && unitIds.contains(document.unitId),
-        )
-        .toList(growable: false);
-  }
 }
 
 class ConstructionRepository {
@@ -768,6 +753,45 @@ class ConstructionRepository {
     );
   }
 
+  Future<ConstructionDocumentDownload> downloadUpdateDocument({
+    required String updateId,
+    required ConstructionDocument document,
+    required bool societyAdmin,
+    bool inline = false,
+  }) async {
+    final session = await _readSession();
+    _validateSessionRole(session, societyAdmin: societyAdmin);
+    final uri = ApiConfig.endpoint(
+      'construction/updates/${Uri.encodeComponent(updateId)}/documents/'
+      '${Uri.encodeComponent(document.id)}',
+      baseUrl: _baseUrl,
+    ).replace(queryParameters: {'mode': inline ? 'inline' : 'attachment'});
+    return _downloadFile(
+      uri,
+      accessToken: session.accessToken,
+      fallbackFileName: document.label,
+      errorContext: 'construction update document',
+    );
+  }
+
+  Future<ConstructionDocumentDownload> downloadUpdateDocumentsZip({
+    required String updateId,
+    required bool societyAdmin,
+  }) async {
+    final session = await _readSession();
+    _validateSessionRole(session, societyAdmin: societyAdmin);
+    final uri = ApiConfig.endpoint(
+      'construction/updates/${Uri.encodeComponent(updateId)}/documents/zip',
+      baseUrl: _baseUrl,
+    );
+    return _downloadFile(
+      uri,
+      accessToken: session.accessToken,
+      fallbackFileName: 'construction-update-documents.zip',
+      errorContext: 'construction update ZIP',
+    );
+  }
+
   void close() {
     if (_ownsClient) _client.close();
   }
@@ -926,6 +950,60 @@ class ConstructionRepository {
     ).firstMatch(disposition);
     final fileName = match?.group(1)?.trim();
     return fileName == null || fileName.isEmpty ? fallback : fileName;
+  }
+
+  Future<ConstructionDocumentDownload> _downloadFile(
+    Uri uri, {
+    required String accessToken,
+    required String fallbackFileName,
+    required String errorContext,
+  }) async {
+    final request = http.Request('GET', uri)
+      ..headers.addAll({
+        'Accept': '*/*',
+        'Authorization': 'Bearer $accessToken',
+      });
+
+    late final http.Response response;
+    try {
+      response = await http.Response.fromStream(
+        await _client.send(request).timeout(const Duration(seconds: 45)),
+      );
+    } on TimeoutException {
+      throw const ConstructionException(
+        'The construction file download timed out. Please try again.',
+      );
+    } on http.ClientException {
+      throw const ConstructionException(
+        'Could not download the construction file. Check your connection.',
+      );
+    }
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      Object? decoded;
+      try {
+        decoded = jsonDecode(response.body);
+      } on FormatException {
+        decoded = null;
+      }
+      throw ConstructionException(
+        _errorMessage(
+          decoded,
+          response.statusCode,
+          fallback: 'Could not download $errorContext',
+        ),
+      );
+    }
+
+    return ConstructionDocumentDownload(
+      bytes: response.bodyBytes,
+      fileName: _fileNameFromHeaders(
+        response.headers['content-disposition'],
+        fallbackFileName,
+      ),
+      contentType:
+          response.headers['content-type'] ?? 'application/octet-stream',
+    );
   }
 }
 

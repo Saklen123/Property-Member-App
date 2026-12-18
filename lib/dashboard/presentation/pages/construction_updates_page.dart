@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -33,7 +35,9 @@ class _ConstructionUpdatesPageState extends State<ConstructionUpdatesPage> {
   late Future<ConstructionOverview> _overviewFuture;
   late Future<List<ConstructionDocument>> _documentsFuture;
   final Set<String> _downloadingDocuments = {};
+  final Set<String> _downloadingUpdateDocuments = {};
   final Set<String> _viewingDocuments = {};
+  final Set<String> _downloadingZipArchives = {};
   String? _selectedBlockId;
   String _selectedFilter = 'All';
   String _searchQuery = '';
@@ -151,6 +155,90 @@ class _ConstructionUpdatesPageState extends State<ConstructionUpdatesPage> {
       if (mounted) _showMessage(error.message, isError: true);
     } finally {
       if (mounted) setState(() => _viewingDocuments.remove(document.id));
+    }
+  }
+
+  Future<void> _viewDocuments(ConstructionLog log) async {
+    final documents = log.documents;
+    if (documents.isEmpty) return;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => Dialog.fullscreen(
+        child: _ConstructionAttachmentsViewer(
+          documents: documents,
+          loadDocument: (document) => _repository.downloadUpdateDocument(
+            updateId: log.id,
+            document: document,
+            societyAdmin: widget.societyAdminMode,
+            inline: true,
+          ),
+          onDownloadZip: () => _downloadUpdateZip(log),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _downloadUpdateZip(ConstructionLog log) async {
+    final key = log.id;
+    if (!_downloadingZipArchives.add(key)) return;
+    setState(() {});
+    try {
+      final download = await _repository.downloadUpdateDocumentsZip(
+        updateId: log.id,
+        societyAdmin: widget.societyAdminMode,
+      );
+      if (!mounted) return;
+      final saved = await FilePicker.saveFile(
+        fileName: download.fileName,
+        bytes: download.bytes,
+        mimeType: download.contentType,
+      );
+      if (mounted && saved != null) {
+        _showMessage('${download.fileName} saved.');
+      }
+    } on ConstructionException catch (error) {
+      if (mounted) _showMessage(error.message, isError: true);
+    } on PlatformException catch (error) {
+      if (mounted) {
+        _showMessage('Could not save ZIP file: ${error.message}',
+            isError: true);
+      }
+    } finally {
+      if (mounted) setState(() => _downloadingZipArchives.remove(key));
+    }
+  }
+
+  Future<void> _downloadUpdateDocument(
+    ConstructionLog log,
+    ConstructionDocument document,
+  ) async {
+    final key = '${log.id}:${document.id}';
+    if (!_downloadingUpdateDocuments.add(key)) return;
+    setState(() {});
+    try {
+      final download = await _repository.downloadUpdateDocument(
+        updateId: log.id,
+        document: document,
+        societyAdmin: widget.societyAdminMode,
+      );
+      if (!mounted) return;
+      final saved = await FilePicker.saveFile(
+        fileName: download.fileName,
+        bytes: download.bytes,
+        mimeType: download.contentType,
+      );
+      if (mounted && saved != null) {
+        _showMessage('${download.fileName} saved.');
+      }
+    } on ConstructionException catch (error) {
+      if (mounted) _showMessage(error.message, isError: true);
+    } on PlatformException catch (error) {
+      if (mounted) {
+        _showMessage('Could not save document: ${error.message}',
+            isError: true);
+      }
+    } finally {
+      if (mounted) setState(() => _downloadingUpdateDocuments.remove(key));
     }
   }
 
@@ -324,10 +412,11 @@ class _ConstructionUpdatesPageState extends State<ConstructionUpdatesPage> {
               const SizedBox(height: 12),
               _TimelineCard(
                 logs: visibleLogs,
-                overview: overview,
-                documentsFuture: _documentsFuture,
-                downloading: _downloadingDocuments,
-                onDownload: _downloadDocument,
+                downloadingZipArchives: _downloadingZipArchives,
+                downloadingDocuments: _downloadingUpdateDocuments,
+                onViewDocuments: _viewDocuments,
+                onDownloadZip: _downloadUpdateZip,
+                onDownloadDocument: _downloadUpdateDocument,
                 emptyMessage: !widget.societyAdminMode &&
                         _selectedBlockId == null &&
                         myUnit == null
@@ -837,65 +926,64 @@ class _FilterButton extends StatelessWidget {
 class _TimelineCard extends StatelessWidget {
   const _TimelineCard({
     required this.logs,
-    required this.overview,
-    required this.documentsFuture,
-    required this.downloading,
-    required this.onDownload,
+    required this.downloadingZipArchives,
+    required this.downloadingDocuments,
+    required this.onViewDocuments,
+    required this.onDownloadZip,
+    required this.onDownloadDocument,
     required this.emptyMessage,
   });
 
   final List<ConstructionLog> logs;
-  final ConstructionOverview overview;
-  final Future<List<ConstructionDocument>> documentsFuture;
-  final Set<String> downloading;
-  final ValueChanged<ConstructionDocument> onDownload;
+  final Set<String> downloadingZipArchives;
+  final Set<String> downloadingDocuments;
+  final ValueChanged<ConstructionLog> onViewDocuments;
+  final ValueChanged<ConstructionLog> onDownloadZip;
+  final void Function(ConstructionLog, ConstructionDocument) onDownloadDocument;
   final String emptyMessage;
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<List<ConstructionDocument>>(
-      future: documentsFuture,
-      builder: (context, snapshot) {
-        final documents = snapshot.data ?? const <ConstructionDocument>[];
-        return Container(
-          decoration: BoxDecoration(
-            color: AppColors.white,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: const Color(0xFFD2D2D2)),
-          ),
-          child: logs.isEmpty
-              ? Padding(
-                  padding: const EdgeInsets.all(22),
-                  child: Text(
-                    emptyMessage,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: AppColors.grey,
-                      fontSize: 13,
-                      height: 1.4,
-                    ),
-                  ),
-                )
-              : Column(
-                  children: [
-                    for (var index = 0; index < logs.length; index++) ...[
-                      _TimelineRow(
-                        log: logs[index],
-                        documents:
-                            overview.documentsForLog(logs[index], documents),
-                        downloading: downloading,
-                        onDownload: onDownload,
-                      ),
-                      if (index < logs.length - 1)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 14),
-                          child: Divider(height: 1, color: Color(0xFFD8D8D8)),
-                        ),
-                    ],
-                  ],
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: const Color(0xFFD2D2D2)),
+      ),
+      child: logs.isEmpty
+          ? Padding(
+              padding: const EdgeInsets.all(22),
+              child: Text(
+                emptyMessage,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: AppColors.grey,
+                  fontSize: 13,
+                  height: 1.4,
                 ),
-        );
-      },
+              ),
+            )
+          : Column(
+              children: [
+                for (var index = 0; index < logs.length; index++) ...[
+                  _TimelineRow(
+                    log: logs[index],
+                    documents: logs[index].documents,
+                    downloadingZip:
+                        downloadingZipArchives.contains(logs[index].id),
+                    downloadingDocuments: downloadingDocuments,
+                    onViewDocuments: onViewDocuments,
+                    onDownloadZip: onDownloadZip,
+                    onDownloadDocument: onDownloadDocument,
+                  ),
+                  if (index < logs.length - 1)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 14),
+                      child: Divider(height: 1, color: Color(0xFFD8D8D8)),
+                    ),
+                ],
+              ],
+            ),
     );
   }
 }
@@ -904,14 +992,20 @@ class _TimelineRow extends StatelessWidget {
   const _TimelineRow({
     required this.log,
     required this.documents,
-    required this.downloading,
-    required this.onDownload,
+    required this.downloadingZip,
+    required this.downloadingDocuments,
+    required this.onViewDocuments,
+    required this.onDownloadZip,
+    required this.onDownloadDocument,
   });
 
   final ConstructionLog log;
   final List<ConstructionDocument> documents;
-  final Set<String> downloading;
-  final ValueChanged<ConstructionDocument> onDownload;
+  final bool downloadingZip;
+  final Set<String> downloadingDocuments;
+  final ValueChanged<ConstructionLog> onViewDocuments;
+  final ValueChanged<ConstructionLog> onDownloadZip;
+  final void Function(ConstructionLog, ConstructionDocument) onDownloadDocument;
 
   @override
   Widget build(BuildContext context) {
@@ -972,34 +1066,30 @@ class _TimelineRow extends StatelessWidget {
                     height: 1.3,
                   ),
                 ),
-                for (final document in documents)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 5),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.attach_file_rounded,
-                          color: AppColors.primary,
-                          size: 15,
-                        ),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            document.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: AppColors.primary,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                            ),
+                if (documents.isNotEmpty)
+                  Wrap(
+                    spacing: 2,
+                    children: [
+                      if (documents.length == 1) ...[
+                        TextButton.icon(
+                          onPressed: () => onViewDocuments(log),
+                          icon: const Icon(Icons.visibility_outlined, size: 15),
+                          label: const Text('View'),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            foregroundColor: AppColors.primary,
                           ),
                         ),
                         TextButton.icon(
-                          onPressed: downloading.contains(document.id)
+                          onPressed: downloadingDocuments
+                                  .contains('${log.id}:${documents.single.id}')
                               ? null
-                              : () => onDownload(document),
-                          icon: downloading.contains(document.id)
+                              : () => onDownloadDocument(
+                                    log,
+                                    documents.single,
+                                  ),
+                          icon: downloadingDocuments
+                                  .contains('${log.id}:${documents.single.id}')
                               ? const SizedBox(
                                   width: 13,
                                   height: 13,
@@ -1014,8 +1104,36 @@ class _TimelineRow extends StatelessWidget {
                             foregroundColor: AppColors.primary,
                           ),
                         ),
+                      ] else ...[
+                        TextButton.icon(
+                          onPressed: () => onViewDocuments(log),
+                          icon: const Icon(Icons.visibility_outlined, size: 15),
+                          label: Text('View files (${documents.length})'),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            foregroundColor: AppColors.primary,
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed:
+                              downloadingZip ? null : () => onDownloadZip(log),
+                          icon: downloadingZip
+                              ? const SizedBox(
+                                  width: 13,
+                                  height: 13,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.folder_zip_outlined, size: 15),
+                          label: const Text('Download ZIP'),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            foregroundColor: AppColors.primary,
+                          ),
+                        ),
                       ],
-                    ),
+                    ],
                   ),
               ],
             ),
@@ -1271,6 +1389,252 @@ class _ConstructionDocumentRow extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _ConstructionAttachmentsViewer extends StatefulWidget {
+  const _ConstructionAttachmentsViewer({
+    required this.documents,
+    required this.loadDocument,
+    required this.onDownloadZip,
+  });
+
+  final List<ConstructionDocument> documents;
+  final Future<ConstructionDocumentDownload> Function(
+    ConstructionDocument document,
+  ) loadDocument;
+  final Future<void> Function() onDownloadZip;
+
+  @override
+  State<_ConstructionAttachmentsViewer> createState() =>
+      _ConstructionAttachmentsViewerState();
+}
+
+class _ConstructionAttachmentsViewerState
+    extends State<_ConstructionAttachmentsViewer> {
+  late final PageController _pageController;
+  int _currentIndex = 0;
+  bool _downloadingZip = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController();
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _downloadZip() async {
+    if (_downloadingZip) return;
+    setState(() => _downloadingZip = true);
+    try {
+      await widget.onDownloadZip();
+    } finally {
+      if (mounted) setState(() => _downloadingZip = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final document = widget.documents[_currentIndex];
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        backgroundColor: AppColors.primary,
+        foregroundColor: Colors.white,
+        title: Text(
+          '${_currentIndex + 1} of ${widget.documents.length} attachments',
+          style: const TextStyle(fontSize: 16),
+        ),
+        actions: [
+          if (widget.documents.length > 1)
+            TextButton.icon(
+              onPressed: _downloadingZip ? null : _downloadZip,
+              icon: _downloadingZip
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(
+                      Icons.folder_zip_outlined,
+                      color: Colors.white,
+                      size: 18,
+                    ),
+              label: const Text(
+                'ZIP',
+                style: TextStyle(color: Colors.white),
+              ),
+            ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Text(
+              document.label,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: AppColors.black,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          Expanded(
+            child: PageView.builder(
+              controller: _pageController,
+              itemCount: widget.documents.length,
+              onPageChanged: (index) => setState(() => _currentIndex = index),
+              itemBuilder: (context, index) => _ConstructionAttachmentPreview(
+                document: widget.documents[index],
+                loadDocument: () =>
+                    widget.loadDocument(widget.documents[index]),
+              ),
+            ),
+          ),
+          if (widget.documents.length > 1)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  TextButton.icon(
+                    onPressed: _currentIndex == 0
+                        ? null
+                        : () => _pageController.previousPage(
+                              duration: const Duration(milliseconds: 220),
+                              curve: Curves.easeOut,
+                            ),
+                    icon: const Icon(Icons.arrow_back_rounded),
+                    label: const Text('Previous'),
+                  ),
+                  Text(
+                    '${_currentIndex + 1} / ${widget.documents.length}',
+                    style: const TextStyle(color: AppColors.grey),
+                  ),
+                  TextButton.icon(
+                    onPressed: _currentIndex == widget.documents.length - 1
+                        ? null
+                        : () => _pageController.nextPage(
+                              duration: const Duration(milliseconds: 220),
+                              curve: Curves.easeOut,
+                            ),
+                    icon: const Icon(Icons.arrow_forward_rounded),
+                    label: const Text('Next'),
+                    iconAlignment: IconAlignment.end,
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ConstructionAttachmentPreview extends StatefulWidget {
+  const _ConstructionAttachmentPreview({
+    required this.document,
+    required this.loadDocument,
+  });
+
+  final ConstructionDocument document;
+  final Future<ConstructionDocumentDownload> Function() loadDocument;
+
+  @override
+  State<_ConstructionAttachmentPreview> createState() =>
+      _ConstructionAttachmentPreviewState();
+}
+
+class _ConstructionAttachmentPreviewState
+    extends State<_ConstructionAttachmentPreview> {
+  late Future<ConstructionDocumentDownload> _download;
+
+  @override
+  void initState() {
+    super.initState();
+    _download = widget.loadDocument();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<ConstructionDocumentDownload>(
+      future: _download,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                snapshot.error is ConstructionException
+                    ? (snapshot.error! as ConstructionException).message
+                    : 'Could not load ${widget.document.label}.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          );
+        }
+        if (!snapshot.hasData) {
+          return const Center(
+            child: CircularProgressIndicator(color: AppColors.primary),
+          );
+        }
+
+        final download = snapshot.data!;
+        final contentType = download.contentType.toLowerCase();
+        final fileName = download.fileName.toLowerCase();
+        if (contentType.contains('pdf') || fileName.endsWith('.pdf')) {
+          return PdfPreview(
+            build: (_) async => download.bytes,
+            canChangeOrientation: false,
+            canChangePageFormat: false,
+            pdfFileName: download.fileName,
+          );
+        }
+        if (contentType.startsWith('image/') && !contentType.contains('svg')) {
+          return InteractiveViewer(
+            child: Center(
+              child: Image.memory(
+                download.bytes,
+                fit: BoxFit.contain,
+                errorBuilder: (_, __, ___) => const Text(
+                  'This image could not be displayed.',
+                ),
+              ),
+            ),
+          );
+        }
+        if (contentType.startsWith('text/') ||
+            const ['.txt', '.csv', '.md', '.log'].any(fileName.endsWith)) {
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: SelectableText(
+              utf8.decode(download.bytes, allowMalformed: true),
+            ),
+          );
+        }
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              'In-app preview is not available for ${download.fileName}. '
+              'Use Download to save this file.',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        );
+      },
     );
   }
 }

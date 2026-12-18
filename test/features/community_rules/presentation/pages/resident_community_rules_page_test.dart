@@ -99,7 +99,7 @@ void main() {
     );
   });
 
-  testWidgets('shows the login gate for rules published after acceptance',
+  testWidgets('skips the login gate after a resident has acknowledged rules',
       (
     tester,
   ) async {
@@ -148,20 +148,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Rule 1 of 1'), findsOneWidget);
-    expect(find.text('Resident home'), findsNothing);
-    final checkbox = find.byType(CheckboxListTile);
-    await tester.tap(checkbox);
-    await tester.pump();
-    await tester.tap(
-      find.widgetWithText(FilledButton, 'Agree and continue'),
-    );
-    await tester.pumpAndSettle();
-
     expect(find.text('Resident home'), findsOneWidget);
+    expect(find.byType(CheckboxListTile), findsNothing);
     expect(
       requests.where((request) => request.method == 'POST'),
-      hasLength(1),
+      isEmpty,
     );
   });
 

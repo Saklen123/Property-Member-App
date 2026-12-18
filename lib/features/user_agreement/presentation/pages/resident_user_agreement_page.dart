@@ -24,6 +24,7 @@ class _ResidentUserAgreementPageState extends State<ResidentUserAgreementPage> {
   late Future<ResidentUserAgreementStatus> _status;
   bool _accepted = false;
   bool _saving = false;
+  bool _continueScheduled = false;
 
   @override
   void initState() {
@@ -53,6 +54,14 @@ class _ResidentUserAgreementPageState extends State<ResidentUserAgreementPage> {
     );
   }
 
+  void _scheduleContinueAfterAcceptance() {
+    if (!mounted || _continueScheduled) return;
+    _continueScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _continueAfterAcceptance();
+    });
+  }
+
   Future<void> _accept(ResidentUserAgreement agreement) async {
     if (_saving) return;
     setState(() => _saving = true);
@@ -76,69 +85,84 @@ class _ResidentUserAgreementPageState extends State<ResidentUserAgreementPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        backgroundColor: AppColors.background,
-        appBar: AppBar(
-          backgroundColor: AppColors.primary,
-          foregroundColor: Colors.white,
-          title: const Text('User Agreement'),
-          automaticallyImplyLeading: !widget.isLoginGate,
-        ),
-        body: FutureBuilder<ResidentUserAgreementStatus>(
-          future: _status,
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return _AgreementError(
-                message: snapshot.error is ResidentUserAgreementException
-                    ? (snapshot.error! as ResidentUserAgreementException)
-                        .message
-                    : 'Could not load the user agreement.',
-                onRetry: _reload,
-              );
-            }
-            if (!snapshot.hasData) {
-              return const Center(
-                child: CircularProgressIndicator(color: AppColors.primary),
-              );
-            }
+  Widget build(BuildContext context) =>
+      FutureBuilder<ResidentUserAgreementStatus>(
+        future: _status,
+        builder: (context, snapshot) {
+          final status = snapshot.data;
+          final hideLoginGateHeader = widget.isLoginGate &&
+              !snapshot.hasError &&
+              (!snapshot.hasData ||
+                  status!.accepted ||
+                  status.agreement == null ||
+                  _accepted);
 
-            final status = snapshot.data!;
-            if (status.agreement == null) {
-              if (widget.isLoginGate) {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  _continueAfterAcceptance();
-                });
-              }
-              return const Center(
-                child: Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Text(
-                    'No user agreement is currently published.',
-                    textAlign: TextAlign.center,
+          return Scaffold(
+            backgroundColor: AppColors.background,
+            appBar: hideLoginGateHeader
+                ? null
+                : AppBar(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    title: const Text('User Agreement'),
+                    automaticallyImplyLeading: !widget.isLoginGate,
                   ),
-                ),
-              );
-            }
-            if (status.accepted || _accepted) {
-              if (widget.isLoginGate) {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  _continueAfterAcceptance();
-                });
-              }
-              return _AcceptedAgreementView(
-                agreement: status.agreement!,
-                onClose:
-                    widget.isLoginGate ? null : () => Navigator.pop(context),
-              );
-            }
-            return _AgreementAcceptanceView(
-              agreement: status.agreement!,
-              saving: _saving,
-              onAccept: () => _accept(status.agreement!),
-            );
-          },
+            body: _buildBody(snapshot),
+          );
+        },
+      );
+
+  Widget _buildBody(AsyncSnapshot<ResidentUserAgreementStatus> snapshot) {
+    if (snapshot.hasError) {
+      return _AgreementError(
+        message: snapshot.error is ResidentUserAgreementException
+            ? (snapshot.error! as ResidentUserAgreementException).message
+            : 'Could not load the user agreement.',
+        onRetry: _reload,
+      );
+    }
+    if (!snapshot.hasData) {
+      return const Center(
+        child: CircularProgressIndicator(color: AppColors.primary),
+      );
+    }
+
+    final status = snapshot.data!;
+    if (status.agreement == null) {
+      if (widget.isLoginGate) {
+        _scheduleContinueAfterAcceptance();
+        return const Center(
+          child: CircularProgressIndicator(color: AppColors.primary),
+        );
+      }
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'No user agreement is currently published.',
+            textAlign: TextAlign.center,
+          ),
         ),
       );
+    }
+    if (status.accepted || _accepted) {
+      if (widget.isLoginGate) {
+        _scheduleContinueAfterAcceptance();
+        return const Center(
+          child: CircularProgressIndicator(color: AppColors.primary),
+        );
+      }
+      return _AcceptedAgreementView(
+        agreement: status.agreement!,
+        onClose: () => Navigator.pop(context),
+      );
+    }
+    return _AgreementAcceptanceView(
+      agreement: status.agreement!,
+      saving: _saving,
+      onAccept: () => _accept(status.agreement!),
+    );
+  }
 }
 
 class _AgreementAcceptanceView extends StatelessWidget {

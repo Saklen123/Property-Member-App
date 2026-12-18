@@ -8,8 +8,50 @@ import 'package:jinanam_property_member/features/auth/data/auth_models.dart';
 import 'package:jinanam_property_member/features/auth/data/auth_session_store.dart';
 import 'package:jinanam_property_member/features/visitors/data/visitors_repository.dart';
 import 'package:jinanam_property_member/features/visitors/presentation/pages/resident_visitors_page.dart';
+import 'package:jinanam_property_member/features/visitors/presentation/resident_visitor_filter.dart';
+import 'package:jinanam_property_member/features/visitors/presentation/resident_visitor_filter_navigation_request.dart';
 
 void main() {
+  testWidgets('applies a visitor filter requested by notification',
+      (tester) async {
+    final client = MockClient((request) async {
+      switch (request.url.path) {
+        case '/api/gatekeeper/resident/visitors/summary':
+          return _jsonResponse({
+            'total': 0,
+            'currentIn': 0,
+            'currentOut': 0,
+            'preApproved': 0,
+          });
+        case '/api/gatekeeper/resident/visitors':
+        case '/api/gatekeeper/resident/visitors/pre-visitors':
+          return _jsonResponse([]);
+        default:
+          fail('Unexpected request ${request.url}');
+      }
+    });
+    addTearDown(client.close);
+    final repository = VisitorsRepository(
+      client: client,
+      sessionStore: _SessionStore(_session()),
+      baseUrl: Uri.parse('https://api.example.com/api'),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(home: ResidentVisitorsPage(repository: repository)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('All Visitors'), findsOneWidget);
+
+    ResidentVisitorFilterNavigationRequest.openFilter(
+      ResidentVisitorFilter.checkedOut,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('All Visitors'), findsNothing);
+    expect(find.text('Current Out'), findsWidgets);
+  });
+
   testWidgets('requires the same core visitor fields as the website',
       (tester) async {
     tester.view.physicalSize = const Size(800, 1600);

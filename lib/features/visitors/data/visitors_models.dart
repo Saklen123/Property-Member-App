@@ -137,6 +137,7 @@ class ResidentExpectedVisitor {
       'PRE_APPROVED',
       'CHECKED_IN',
       'CANCELLED',
+      'INACTIVE',
     }.contains(status)) {
       throw FormatException('Unknown expected visitor status: $status');
     }

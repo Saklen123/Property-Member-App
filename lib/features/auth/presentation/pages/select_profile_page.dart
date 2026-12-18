@@ -6,6 +6,8 @@ import 'package:jinanam_property_member/features/auth/bloc/login_state.dart';
 import 'package:jinanam_property_member/features/auth/data/auth_models.dart';
 import 'package:jinanam_property_member/features/auth/data/auth_repository.dart';
 import 'package:jinanam_property_member/routes/app_routes.dart';
+import 'dart:async';
+import 'package:jinanam_property_member/features/notifications/data/firebase_push_service.dart';
 
 class SelectProfilePage extends StatelessWidget {
   const SelectProfilePage({super.key, required this.challenge});
@@ -48,6 +50,11 @@ class _SelectProfileView extends StatelessWidget {
                 context,
                 route,
                 (_) => false,
+              );
+              WidgetsBinding.instance.addPostFrameCallback(
+                (_) => unawaited(
+                  FirebasePushService.instance.onSessionChanged(state.session),
+                ),
               );
             }
           },

@@ -39,6 +39,28 @@ void main() {
     expect(parking.isDisplayable, isFalse);
   });
 
+  test('parses resident pass results with an empty mobile or purpose', () {
+    final visitor = GuardVisitorLookup.fromJson({
+      'id': 'expected-visitor-1',
+      'visitorCode': '1200',
+      'unitId': 'unit-1',
+      'unitLabel': 'A-101',
+      'visitorName': 'Guest Visitor',
+      'countryCode': '+91',
+      'mobileNumber': '',
+      'numberOfGuests': 1,
+      'vehicleNumber': '',
+      'purpose': '',
+      'subPurpose': null,
+      'notes': null,
+      'source': 'PRE_APPROVED',
+      'expectedVisitorId': 'expected-visitor-1',
+    });
+
+    expect(visitor.mobileNumber, isEmpty);
+    expect(visitor.purpose, isEmpty);
+  });
+
   group('GuardRepository', () {
     test('uploads visitor photos to the signed Cloudinary endpoint', () async {
       final directory = await Directory.systemTemp.createTemp('guard-photo-');
@@ -367,8 +389,7 @@ void main() {
       client.close();
     });
 
-    test('sends web-compatible purpose, sub-purpose, and guest count',
-        () async {
+    test('sends web-compatible visit and pre-approved pass details', () async {
       late http.Request request;
       final client = MockClient((incoming) async {
         request = incoming;
@@ -409,6 +430,8 @@ void main() {
         purpose: 'Courier',
         subPurpose: 'India Post',
         numberOfGuests: 2,
+        visitorCode: '1200',
+        expectedVisitorId: 'expected-visitor-1',
       );
 
       expect(jsonDecode(request.body), {
@@ -423,6 +446,8 @@ void main() {
         'vehicleNumber': null,
         'note': null,
         'numberOfGuests': 2,
+        'visitorCode': '1200',
+        'expectedVisitorId': 'expected-visitor-1',
       });
       expect(visitor.purpose, 'Courier');
       expect(visitor.subPurpose, 'India Post');

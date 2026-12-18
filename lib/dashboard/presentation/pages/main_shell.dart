@@ -8,7 +8,19 @@ import 'home_tab.dart';
 import 'visitors_tab.dart';
 
 class MainShell extends StatefulWidget {
-  const MainShell({super.key});
+  const MainShell({super.key, this.initialTab = 0})
+      : assert(initialTab >= 0 && initialTab < 5);
+
+  static final ValueNotifier<int?> _requestedTab = ValueNotifier(null);
+
+  static void navigateToTab(int index) {
+    if (index < 0 || index >= 5) {
+      throw RangeError.range(index, 0, 4, 'index');
+    }
+    _requestedTab.value = index;
+  }
+
+  final int initialTab;
 
   @override
   State<MainShell> createState() => _MainShellState();
@@ -16,18 +28,47 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   int _currentIndex = 0;
+  int _homeRefreshSignal = 0;
   late final List<Widget> _tabs;
 
   @override
   void initState() {
     super.initState();
+    final requestedTab = MainShell._requestedTab.value;
+    _currentIndex = requestedTab ?? widget.initialTab;
+    MainShell._requestedTab.value = null;
+    MainShell._requestedTab.addListener(_handleTabRequest);
     _tabs = [
-      HomeTab(onOpenAccounts: () => setState(() => _currentIndex = 1)),
+      HomeTab(
+        onOpenAccounts: () => _selectTab(1),
+        refreshSignal: _homeRefreshSignal,
+      ),
       const AccountsTab(),
       const VisitorsTab(),
       const BookingsTab(),
       const MoreTab(),
     ];
+  }
+
+  void _handleTabRequest() {
+    final requestedTab = MainShell._requestedTab.value;
+    if (requestedTab == null) return;
+    MainShell._requestedTab.value = null;
+    if (!mounted) return;
+    _selectTab(requestedTab);
+  }
+
+  void _selectTab(int index) {
+    setState(() {
+      _currentIndex = index;
+      if (index == 0) _homeRefreshSignal++;
+    });
+  }
+
+  @override
+  void dispose() {
+    MainShell._requestedTab.removeListener(_handleTabRequest);
+    super.dispose();
   }
 
   @override
@@ -59,7 +100,7 @@ class _MainShellState extends State<MainShell> {
           top: false,
           child: BottomNavigationBar(
             currentIndex: _currentIndex,
-            onTap: (i) => setState(() => _currentIndex = i),
+            onTap: _selectTab,
             type: BottomNavigationBarType.fixed,
             backgroundColor: AppColors.white,
             selectedItemColor: AppColors.primary,

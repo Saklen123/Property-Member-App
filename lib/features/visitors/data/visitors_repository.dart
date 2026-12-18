@@ -166,6 +166,12 @@ class VisitorsRepository {
       session,
       'POST',
       'me/visitors/${Uri.encodeComponent(logId)}/$action',
+      body: {
+        if (session.profile.unitId?.isNotEmpty == true)
+          'unitId': session.profile.unitId,
+        if (session.profile.societyId?.isNotEmpty == true)
+          'societyId': session.profile.societyId,
+      },
     );
   }
 

@@ -85,15 +85,8 @@ class _ResidentCommunityRulesPageState
       ]);
       final acknowledgment = values[0] as CommunityRulesAcknowledgment;
       final rules = values[1] as List<CommunityRule>;
-      final acknowledgmentAt = acknowledgment.acknowledgedAt;
-      final policyChanged = widget.isLoginGate &&
-          acknowledgmentAt != null &&
-          rules.any((rule) {
-            return rule.createdAt?.isAfter(acknowledgmentAt) ?? false;
-          });
-      final hasCurrentAcknowledgment =
-          acknowledgment.isAcknowledged && !policyChanged;
-      if (widget.isLoginGate && hasCurrentAcknowledgment) {
+      final hasAcknowledgment = acknowledgment.isAcknowledged;
+      if (widget.isLoginGate && hasAcknowledgment) {
         _goToResidentHome();
         return;
       }
@@ -101,12 +94,12 @@ class _ResidentCommunityRulesPageState
         _currentRuleIndex = 0;
       }
       List<CommunityViolation> violations = const [];
-      if (hasCurrentAcknowledgment && !widget.isLoginGate) {
+      if (hasAcknowledgment && !widget.isLoginGate) {
         violations = await _repository.loadMyViolations();
       }
       if (!mounted) return;
       setState(() {
-        _acknowledged = hasCurrentAcknowledgment;
+        _acknowledged = hasAcknowledgment;
         _rules = rules;
         _violations = violations;
         _violationsError = null;
@@ -322,19 +315,21 @@ class _ResidentCommunityRulesPageState
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.white,
-        surfaceTintColor: Colors.transparent,
-        title: const Text('Rules & Violations'),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh',
-            onPressed: _loading ? null : _load,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
-        ],
-      ),
+      appBar: widget.isLoginGate && _loading
+          ? null
+          : AppBar(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+              surfaceTintColor: Colors.transparent,
+              title: const Text('Rules & Violations'),
+              actions: [
+                IconButton(
+                  tooltip: 'Refresh',
+                  onPressed: _loading ? null : _load,
+                  icon: const Icon(Icons.refresh_rounded),
+                ),
+              ],
+            ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null && !_acknowledged

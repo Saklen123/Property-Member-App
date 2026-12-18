@@ -474,6 +474,141 @@ class GuardVisitor {
   }
 }
 
+class GuardVisitorLookup {
+  const GuardVisitorLookup({
+    required this.id,
+    required this.visitorCode,
+    required this.unitId,
+    required this.unitLabel,
+    required this.visitorName,
+    required this.countryCode,
+    required this.mobileNumber,
+    required this.numberOfGuests,
+    required this.vehicleNumber,
+    required this.purpose,
+    required this.subPurpose,
+    required this.notes,
+    required this.source,
+    required this.expectedVisitorId,
+  });
+
+  final String id;
+  final String? visitorCode;
+  final String unitId;
+  final String unitLabel;
+  final String visitorName;
+  final String countryCode;
+  final String mobileNumber;
+  final int numberOfGuests;
+  final String? vehicleNumber;
+  final String purpose;
+  final String? subPurpose;
+  final String? notes;
+  final String source;
+  final String? expectedVisitorId;
+
+  factory GuardVisitorLookup.fromJson(Object? value) {
+    final json = _object(value, 'visitor lookup');
+    final source = _requiredString(json, 'source', 'visitor lookup');
+    final mobileNumber = json['mobileNumber'];
+    if (mobileNumber is! String) {
+      throw const FormatException(
+        'Invalid "mobileNumber" in visitor lookup.',
+      );
+    }
+    final purpose = json['purpose'];
+    if (purpose is! String) {
+      throw const FormatException('Invalid "purpose" in visitor lookup.');
+    }
+    if (source != 'PRE_APPROVED' && source != 'HISTORY') {
+      throw const FormatException('Invalid source in visitor lookup.');
+    }
+    final expectedVisitorId =
+        _optionalString(json, 'expectedVisitorId', 'visitor lookup');
+    if (source == 'PRE_APPROVED' && expectedVisitorId == null) {
+      throw const FormatException(
+        'Missing expected visitor ID for pre-approved visitor lookup.',
+      );
+    }
+    return GuardVisitorLookup(
+      id: _requiredString(json, 'id', 'visitor lookup'),
+      visitorCode: _optionalString(json, 'visitorCode', 'visitor lookup'),
+      unitId: _requiredString(json, 'unitId', 'visitor lookup'),
+      unitLabel: _requiredString(json, 'unitLabel', 'visitor lookup'),
+      visitorName: _requiredString(json, 'visitorName', 'visitor lookup'),
+      countryCode: _requiredString(json, 'countryCode', 'visitor lookup'),
+      mobileNumber: mobileNumber,
+      numberOfGuests: _requiredInt(json, 'numberOfGuests', 'visitor lookup'),
+      vehicleNumber: _optionalString(json, 'vehicleNumber', 'visitor lookup'),
+      purpose: purpose,
+      subPurpose: _optionalString(json, 'subPurpose', 'visitor lookup'),
+      notes: _optionalString(json, 'notes', 'visitor lookup'),
+      source: source,
+      expectedVisitorId: expectedVisitorId,
+    );
+  }
+}
+
+class GuardUpcomingVisitor {
+  const GuardUpcomingVisitor({
+    required this.id,
+    required this.unitId,
+    required this.unitLabel,
+    required this.expectedName,
+    required this.phone,
+    required this.purpose,
+    required this.expectedDate,
+    required this.expectedTime,
+    required this.vehicleNumber,
+    required this.notes,
+    required this.visitorCode,
+    required this.guestCount,
+    required this.subPurpose,
+  });
+
+  final String id;
+  final String unitId;
+  final String unitLabel;
+  final String expectedName;
+  final String? phone;
+  final String? purpose;
+  final String? expectedDate;
+  final String? expectedTime;
+  final String? vehicleNumber;
+  final String? notes;
+  final String? visitorCode;
+  final int? guestCount;
+  final String? subPurpose;
+
+  factory GuardUpcomingVisitor.fromJson(Object? value) {
+    final json = _object(value, 'upcoming visitor');
+    final arrivalAt =
+        _optionalString(json, 'expectedArrivalAt', 'upcoming visitor');
+    final rawExpectedDate =
+        _optionalString(json, 'expectedDate', 'upcoming visitor');
+    final rawGuestCount = json['numberOfGuests'];
+    return GuardUpcomingVisitor(
+      id: _requiredString(json, 'id', 'upcoming visitor'),
+      unitId: _requiredString(json, 'unitId', 'upcoming visitor'),
+      unitLabel: _requiredString(json, 'unitLabel', 'upcoming visitor'),
+      expectedName: _requiredString(json, 'name', 'upcoming visitor'),
+      phone: _optionalString(json, 'phone', 'upcoming visitor'),
+      purpose: _optionalString(json, 'purpose', 'upcoming visitor'),
+      expectedDate: rawExpectedDate ?? arrivalAt?.substring(0, 10),
+      expectedTime: arrivalAt != null && arrivalAt.length >= 16
+          ? arrivalAt.substring(11, 16)
+          : null,
+      vehicleNumber: _optionalString(json, 'vehicleNumber', 'upcoming visitor'),
+      notes: _optionalString(json, 'notes', 'upcoming visitor'),
+      visitorCode: _optionalString(json, 'visitorCode', 'upcoming visitor'),
+      guestCount: rawGuestCount == null
+          ? null
+          : _integer(rawGuestCount, 'upcoming visitor.numberOfGuests'),
+      subPurpose: _optionalString(json, 'subPurpose', 'upcoming visitor'),
+    );
+  }
+}
+
 class GuardRepository {
   GuardRepository({
     AuthSessionStore? sessionStore,
@@ -570,6 +705,17 @@ class GuardRepository {
         .toList(growable: false);
   }
 
+  Future<List<GuardVisitorLookup>> lookupVisitors(String query) async {
+    final encodedQuery = Uri.encodeQueryComponent(query.trim());
+    final values = await _request(
+      'GET',
+      'gatekeeper/visitors/lookup?q=$encodedQuery',
+    );
+    return _listFromEnvelope(values, 'visitor lookup')
+        .map(GuardVisitorLookup.fromJson)
+        .toList(growable: false);
+  }
+
   Future<List<GuardEntryReason>> loadEntryReasons() =>
       _loadList('gatekeeper/visitor-entry-reasons', GuardEntryReason.fromJson);
 
@@ -622,6 +768,11 @@ class GuardRepository {
   Future<List<GuardVisitor>> loadPendingVisitors() =>
       _loadList('gatekeeper/visitors/pending-approvals', GuardVisitor.fromJson);
 
+  Future<List<GuardUpcomingVisitor>> loadUpcomingVisitors() => _loadList(
+        'gatekeeper/visitors/upcoming',
+        GuardUpcomingVisitor.fromJson,
+      );
+
   Future<List<GuardVisitor>> loadVisitorsInside() =>
       _loadList('gatekeeper/visitors/checked-in', GuardVisitor.fromJson);
 
@@ -640,6 +791,8 @@ class GuardRepository {
     String? vehicleNumber,
     String? note,
     int numberOfGuests = 1,
+    String? visitorCode,
+    String? expectedVisitorId,
   }) async {
     if (unitId.trim().isEmpty ||
         name.trim().isEmpty ||
@@ -672,19 +825,9 @@ class GuardRepository {
         'vehicleNumber': vehicleNumber?.trim(),
         'note': note?.trim(),
         'numberOfGuests': numberOfGuests,
+        'visitorCode': visitorCode,
+        'expectedVisitorId': expectedVisitorId,
       },
-    );
-    return GuardVisitor.fromJson(response);
-  }
-
-  Future<GuardVisitor> checkInVisitorByCode(
-    String code, {
-    String? gateId,
-  }) async {
-    final response = await _request(
-      'POST',
-      'gatekeeper/visitors/check-in-by-code',
-      body: {'code': code, 'gateId': gateId},
     );
     return GuardVisitor.fromJson(response);
   }

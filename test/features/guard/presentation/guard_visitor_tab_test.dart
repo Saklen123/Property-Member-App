@@ -170,7 +170,189 @@ void main() {
     await tester.tap(find.text('A-101').last);
     await tester.pumpAndSettle();
 
+    expect(find.textContaining('A-101'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('fetches a resident pass and prefills visitor details', (
+    tester,
+  ) async {
+    final client = MockClient((request) async {
+      switch (request.url.path) {
+        case '/api/units':
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 'unit-1',
+                'number': '101',
+                'blockName': 'A',
+                'displayName': null,
+                'unitCategory': 'FLAT',
+              },
+            ]),
+            200,
+          );
+        case '/api/gatekeeper/visitors/lookup':
+          expect(request.method, 'GET');
+          expect(request.url.queryParameters['q'], '1200');
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 'expected-visitor-1',
+                'visitorCode': '1200',
+                'unitId': 'unit-1',
+                'unitLabel': 'A-101',
+                'visitorName': 'Guest Visitor',
+                'countryCode': '+91',
+                'mobileNumber': '9876543210',
+                'numberOfGuests': 2,
+                'vehicleNumber': '',
+                'purpose': 'Delivery (Grocery)',
+                'subPurpose': 'Zepto',
+                'notes': 'Leave at reception',
+                'expectedDate': '2026-12-15',
+                'expectedTime': null,
+                'source': 'PRE_APPROVED',
+                'photoUrl': null,
+                'expectedVisitorId': 'expected-visitor-1',
+                'isRepeatVisitor': false,
+              },
+            ]),
+            200,
+          );
+        default:
+          fail('Unexpected request ${request.url}');
+      }
+    });
+    final repository = GuardRepository(
+      sessionStore: _MemoryAuthStore(),
+      shiftStore: _MemoryShiftStore(),
+      client: client,
+      baseUrl: Uri.parse('https://api.example.test/api'),
+    );
+    addTearDown(() {
+      repository.close();
+      client.close();
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: GuardVisitorTab(
+            repository: repository,
+            gateId: 'gate-1',
+            isActive: false,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('visitor-lookup-code')),
+      '1200',
+    );
+    await tester.tap(find.text('Fetch details'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('Pre-approved pass loaded for Guest Visitor'),
+      findsOneWidget,
+    );
     expect(find.text('A-101'), findsOneWidget);
+    expect(find.text('Guest Visitor'), findsOneWidget);
+    expect(find.text('Delivery (Grocery)'), findsOneWidget);
+    expect(find.text('Zepto'), findsOneWidget);
+    expect(find.text('Leave at reception'), findsOneWidget);
+    expect(find.text('Invalid visitor code'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('shows upcoming visitors from active resident passes', (
+    tester,
+  ) async {
+    final client = MockClient((request) async {
+      switch (request.url.path) {
+        case '/api/units':
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 'unit-1',
+                'number': '101',
+                'blockName': 'A',
+                'displayName': null,
+                'unitCategory': 'FLAT',
+              },
+            ]),
+            200,
+          );
+        case '/api/gatekeeper/visitors/upcoming':
+          expect(request.method, 'GET');
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 'expected-visitor-1',
+                'unitId': 'unit-1',
+                'name': 'Upcoming Guest',
+                'phone': '+91 9876543210',
+                'visitorCode': '1200',
+                'unitLabel': 'A-101',
+                'expectedDate': '2026-12-16',
+                'expectedArrivalAt': '2026-12-16T10:30:00.000Z',
+                'purpose': 'Guest',
+                'category': 'Guest',
+                'numberOfGuests': 2,
+                'vehicleNumber': 'KA01AB1234',
+                'preApprovedByName': 'Resident One',
+              },
+            ]),
+            200,
+          );
+        default:
+          fail('Unexpected request ${request.url}');
+      }
+    });
+    final repository = GuardRepository(
+      sessionStore: _MemoryAuthStore(),
+      shiftStore: _MemoryShiftStore(),
+      client: client,
+      baseUrl: Uri.parse('https://api.example.test/api'),
+    );
+    addTearDown(() {
+      repository.close();
+      client.close();
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: GuardVisitorTab(
+            repository: repository,
+            gateId: 'gate-1',
+            isActive: false,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Upcoming Visitor'));
+    await tester.tap(find.text('Upcoming Visitor'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Visitors expected at this gate'), findsOneWidget);
+    expect(find.text('Upcoming Guest'), findsOneWidget);
+    expect(find.textContaining('A-101'), findsOneWidget);
+    expect(find.textContaining('Expected 16/12/2026, 10:30'), findsOneWidget);
+    expect(find.textContaining('+91 9876543210'), findsOneWidget);
+    expect(find.textContaining('KA01AB1234'), findsOneWidget);
+    expect(find.textContaining('2 guests'), findsOneWidget);
+    expect(find.text('Pass code: 1200'), findsOneWidget);
+
+    await tester
+        .tap(find.byKey(const ValueKey('upcoming-visitor-expected-visitor-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Visitor details'), findsOneWidget);
+    expect(find.text('16/12/2026, 10:30'), findsOneWidget);
+    expect(find.text('1200'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

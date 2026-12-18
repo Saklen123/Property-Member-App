@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "99234988166",
+    "project_id": "jinanam-property",
+    "storage_bucket": "jinanam-property.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:99234988166:android:f64ae40a1f4a2035461107",
+        "android_client_info": {
+          "package_name": "com.jinanamproperty.all"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCBlB0ZCusQRNZpjp9RSzjI2mhbH7vJrO8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

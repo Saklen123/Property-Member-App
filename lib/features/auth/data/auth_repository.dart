@@ -40,9 +40,12 @@ class AuthRepository {
   }
 
   Future<void> requestPasswordReset(String email) async {
-    await _post('auth/forgot-password', {
-      'email': email.trim().toLowerCase(),
-    }, failureLabel: 'Password reset');
+    await _post(
+        'auth/forgot-password',
+        {
+          'email': email.trim().toLowerCase(),
+        },
+        failureLabel: 'Password reset');
   }
 
   Future<void> resetPassword({
@@ -50,11 +53,14 @@ class AuthRepository {
     required String code,
     required String newPassword,
   }) async {
-    await _post('auth/reset-password', {
-      'email': email.trim().toLowerCase(),
-      'code': code.trim(),
-      'newPassword': newPassword,
-    }, failureLabel: 'Password reset');
+    await _post(
+        'auth/reset-password',
+        {
+          'email': email.trim().toLowerCase(),
+          'code': code.trim(),
+          'newPassword': newPassword,
+        },
+        failureLabel: 'Password reset');
   }
 
   Future<void> changePassword({
@@ -68,7 +74,8 @@ class AuthRepository {
       );
     }
 
-    final endpoint = ApiConfig.endpoint('auth/change-password', baseUrl: _baseUrl);
+    final endpoint =
+        ApiConfig.endpoint('auth/change-password', baseUrl: _baseUrl);
     late final http.Response response;
     try {
       response = await _client
@@ -116,21 +123,20 @@ class AuthRepository {
   Future<void> deactivateCurrentResidentMembership() async {
     final session = await _sessionStore.read();
     if (session == null) {
-      throw const AuthException('Your sign-in has expired. Please log in again.');
+      throw const AuthException(
+          'Your sign-in has expired. Please log in again.');
     }
 
     final endpoint = ApiConfig.endpoint('me/deactivate', baseUrl: _baseUrl);
     late final http.Response response;
     try {
-      response = await _client
-          .post(
-            endpoint,
-            headers: {
-              'Accept': 'application/json',
-              'Authorization': 'Bearer ${session.accessToken}',
-            },
-          )
-          .timeout(const Duration(seconds: 20));
+      response = await _client.post(
+        endpoint,
+        headers: {
+          'Accept': 'application/json',
+          'Authorization': 'Bearer ${session.accessToken}',
+        },
+      ).timeout(const Duration(seconds: 20));
     } on TimeoutException {
       throw const AuthException(
         'The request timed out. Check your connection and try again.',
@@ -197,8 +203,7 @@ class AuthRepository {
     String path,
     Map<String, Object?> body, {
     String failureLabel = 'Sign-in',
-  }
-  ) async {
+  }) async {
     final endpoint = ApiConfig.endpoint(path, baseUrl: _baseUrl);
 
     late final http.Response response;
