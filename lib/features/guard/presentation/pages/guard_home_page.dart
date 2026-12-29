@@ -10,6 +10,8 @@ import '../../../notifications/presentation/guard_notification_navigation_reques
 import '../../../../routes/app_routes.dart';
 import '../../data/guard_repository.dart';
 import '../../../notifications/presentation/notification_inbox_page.dart';
+import 'guard_move_in_out_page.dart';
+import '../widgets/guard_patrol_tab.dart';
 import '../widgets/guard_tabs.dart';
 
 class GuardHomePage extends StatefulWidget {
@@ -26,6 +28,7 @@ class _GuardHomePageState extends State<GuardHomePage> {
   final _authStore = SecureAuthSessionStore();
   int _tabIndex = 2;
   AuthProfile? _profile;
+  String? _guardName;
   List<GuardGate> _gates = const [];
   String? _gateId;
   String? _startupError;
@@ -90,6 +93,7 @@ class _GuardHomePageState extends State<GuardHomePage> {
         _loading = false;
       });
       unawaited(_loadGates());
+      unawaited(_loadGuardName());
     } on AuthException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -102,6 +106,17 @@ class _GuardHomePageState extends State<GuardHomePage> {
         _loading = false;
         _startupError = error.message;
       });
+    }
+  }
+
+  Future<void> _loadGuardName() async {
+    try {
+      final name = await _repository.loadCurrentGuardName();
+      if (!mounted) return;
+      setState(() => _guardName = name);
+    } on GuardException catch (error) {
+      if (!mounted) return;
+      _showMessage(error.message);
     }
   }
 
@@ -231,10 +246,13 @@ class _GuardHomePageState extends State<GuardHomePage> {
         gateId: _gateId,
         isActive: _tabIndex == 2,
       ),
-      GuardDirectoryTab(repository: _repository),
+      GuardPatrolTab(repository: _repository),
       GuardProfileTab(
         shift: null,
         profile: _profile!,
+        guardName: _guardName,
+        onOpenDirectory: _openDirectory,
+        onOpenMoveInOut: _openMoveInOut,
         gateName: selectedGate?.name,
         onLockShift: null,
         onSignOut: _signOut,
@@ -411,9 +429,9 @@ class _GuardHomePageState extends State<GuardHomePage> {
                 label: 'Visitor',
               ),
               BottomNavigationBarItem(
-                icon: Icon(Icons.menu_book_outlined),
-                activeIcon: Icon(Icons.menu_book_rounded),
-                label: 'Directory',
+                icon: Icon(Icons.qr_code_scanner_outlined),
+                activeIcon: Icon(Icons.qr_code_scanner_rounded),
+                label: 'Patrol',
               ),
               BottomNavigationBarItem(
                 icon: Icon(Icons.person_outline_rounded),
@@ -423,6 +441,30 @@ class _GuardHomePageState extends State<GuardHomePage> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  void _openDirectory() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          backgroundColor: AppColors.background,
+          appBar: AppBar(
+            backgroundColor: AppColors.primary,
+            foregroundColor: Colors.white,
+            title: const Text('Directory'),
+          ),
+          body: GuardDirectoryTab(repository: _repository),
+        ),
+      ),
+    );
+  }
+
+  void _openMoveInOut() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => GuardMoveInOutPage(repository: _repository),
       ),
     );
   }

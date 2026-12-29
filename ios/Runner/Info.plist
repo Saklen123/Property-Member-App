@@ -26,8 +26,15 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+		<string>remote-notification</string>
+	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>Take a photo of a visitor for the resident approval request.</string>
+	<string>Take visitor photos and scan patrol checkpoint QR codes.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Share location with a patrol checkpoint scan when available.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

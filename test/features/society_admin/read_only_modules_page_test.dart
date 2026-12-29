@@ -10,7 +10,7 @@ import 'package:jinanam_property_member/features/society_admin/parking/data/soci
 import 'package:jinanam_property_member/features/society_admin/parking/presentation/pages/society_admin_parking_page.dart';
 
 void main() {
-  testWidgets('Move In/Out displays read-only move-in and move-out records',
+  testWidgets('Move In/Out shows active requests and web actions',
       (tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -23,10 +23,17 @@ void main() {
 
     expect(find.text('Anita Rao'), findsOneWidget);
     expect(find.text('APPROVED'), findsOneWidget);
-    await tester.tap(find.text('Move Out'));
+    expect(find.text('Schedule'), findsOneWidget);
+    await tester.tap(find.text('Initiate Move Out'));
     await tester.pumpAndSettle();
     expect(find.text('A · 101'), findsOneWidget);
     expect(find.text('ALLOWED'), findsOneWidget);
+    await tester.tap(find.text('Pending Move Out'));
+    await tester.pumpAndSettle();
+    expect(find.text('B · 202'), findsOneWidget);
+    await tester.tap(find.text('Moved Out'));
+    await tester.pumpAndSettle();
+    expect(find.text('C · 303'), findsOneWidget);
   });
 
   testWidgets('Parking displays slots and bikes without edit actions',
@@ -83,6 +90,61 @@ class _FakeMoveInOutRepository extends SocietyAdminGatekeeperRepository {
             nocStatus: null,
           ),
         ],
+      );
+
+  @override
+  Future<SocietyGatekeeperMoveInOutDashboard> loadMoveInOutDashboard() async =>
+      const SocietyGatekeeperMoveInOutDashboard(
+        activeMoveIns: [
+          SocietyGatekeeperMoveIn(
+            id: 'move-in-1',
+            name: 'Anita Rao',
+            blockName: 'A',
+            unitNumber: '101',
+            moveInDate: '2026-12-01',
+            approved: true,
+            trackerStatus: 'APPROVED',
+            scheduledMoveInAt: null,
+            finalVerifiedAt: null,
+          ),
+        ],
+        moveInHistory: [],
+        moveOuts: [
+          SocietyGatekeeperMoveOut(
+            unitId: 'unit-1',
+            unitLabel: 'A · 101',
+            primaryContactName: 'Anita Rao',
+            billToPartyName: 'Anita Rao',
+            hasDues: false,
+            allowed: true,
+            allowedAt: null,
+            movedOutAt: null,
+            nocStatus: null,
+          ),
+        ],
+        pendingMoveOuts: [
+          SocietyGatekeeperPendingMoveOut(
+            slNo: 1,
+            unitId: 'unit-2',
+            unitLabel: 'B · 202',
+            initiatedDate: '2026-12-02',
+          ),
+        ],
+        movedOuts: [
+          SocietyGatekeeperMovedOut(
+            slNo: 2,
+            unitId: 'unit-3',
+            unitLabel: 'C · 303',
+            movedOutDate: '2026-12-03',
+          ),
+        ],
+        moveOutSummary: SocietyGatekeeperMoveOutSummary(
+          totalAmountDue: null,
+          totalExcessPaymentsAndIncentives: null,
+          net: null,
+          totalDefaulters: null,
+          paidIntimationsCount: 0,
+        ),
       );
 
   @override

@@ -6,6 +6,7 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../parking/data/parking_models.dart';
 import '../../../pets/data/pet_models.dart';
 import '../../../pets/presentation/pages/manage_pets_page.dart';
+import '../../../user_agreement/presentation/pages/resident_user_agreement_page.dart';
 import '../../../staff_manager/data/staff_manager_repository.dart';
 import '../../data/unit_details_models.dart';
 import '../../data/unit_details_repository.dart';
@@ -82,6 +83,14 @@ class _ResidentUnitDetailsPageState extends State<ResidentUnitDetailsPage> {
       ),
     );
     if (mounted) await _loadDetails(refreshing: true);
+  }
+
+  Future<void> _openUserAgreement() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const ResidentUserAgreementPage(),
+      ),
+    );
   }
 
   Future<void> _downloadDocument(ResidentUnitDocument document) async {
@@ -169,6 +178,25 @@ class _ResidentUnitDetailsPageState extends State<ResidentUnitDetailsPage> {
                           _staffSection(details),
                           _documentsSection(details),
                           _petsSection(details),
+                          Card(
+                            color: AppColors.white,
+                            elevation: 0,
+                            child: ListTile(
+                              leading: const Icon(
+                                Icons.description_outlined,
+                                color: AppColors.primary,
+                              ),
+                              title: const Text(
+                                'User Agreement',
+                                style: TextStyle(fontWeight: FontWeight.w600),
+                              ),
+                              subtitle: const Text(
+                                'Review your society agreement',
+                              ),
+                              trailing: const Icon(Icons.chevron_right_rounded),
+                              onTap: _openUserAgreement,
+                            ),
+                          ),
                         ],
                       ),
                     ),

@@ -333,6 +333,125 @@ class GuardVehicle {
   }
 }
 
+class GuardPatrolCheckpoint {
+  const GuardPatrolCheckpoint({
+    required this.id,
+    required this.name,
+    required this.isActive,
+  });
+
+  final String id;
+  final String name;
+  final bool isActive;
+
+  factory GuardPatrolCheckpoint.fromJson(Object? value) {
+    final json = _object(value, 'patrol checkpoint');
+    return GuardPatrolCheckpoint(
+      id: _requiredString(json, 'id', 'patrol checkpoint'),
+      name: _requiredString(json, 'name', 'patrol checkpoint'),
+      isActive: _requiredBool(json, 'isActive', 'patrol checkpoint'),
+    );
+  }
+}
+
+class GuardPatrolScan {
+  const GuardPatrolScan({
+    required this.id,
+    required this.guardName,
+    required this.checkpointId,
+    required this.checkpointName,
+    required this.scannedAt,
+    required this.locationMismatch,
+  });
+
+  final String id;
+  final String guardName;
+  final String checkpointId;
+  final String checkpointName;
+  final String scannedAt;
+  final bool locationMismatch;
+
+  factory GuardPatrolScan.fromJson(Object? value) {
+    final json = _object(value, 'patrol scan');
+    return GuardPatrolScan(
+      id: _requiredString(json, 'id', 'patrol scan'),
+      guardName: _requiredString(json, 'guardName', 'patrol scan'),
+      checkpointId: _requiredString(json, 'checkpointId', 'patrol scan'),
+      checkpointName: _requiredString(json, 'checkpointName', 'patrol scan'),
+      scannedAt: _requiredString(json, 'scannedAt', 'patrol scan'),
+      locationMismatch: _requiredBool(json, 'locationMismatch', 'patrol scan'),
+    );
+  }
+}
+
+class GuardMoveInOutRequest {
+  const GuardMoveInOutRequest({
+    required this.id,
+    required this.name,
+    required this.phone,
+    required this.blockName,
+    required this.unitNumber,
+    required this.ownerOrTenant,
+    required this.moveInDate,
+    required this.moveTime,
+    required this.requestType,
+    required this.trackerStatus,
+    required this.scheduledMoveInAt,
+    required this.gateActionStatus,
+  });
+
+  final String id;
+  final String name;
+  final String phone;
+  final String blockName;
+  final String unitNumber;
+  final String ownerOrTenant;
+  final String moveInDate;
+  final String? moveTime;
+  final String requestType;
+  final String? trackerStatus;
+  final String? scheduledMoveInAt;
+  final String gateActionStatus;
+
+  factory GuardMoveInOutRequest.fromJson(Object? value) {
+    final json = _object(value, 'move-in/out request');
+    final requestType = _requiredString(
+      json,
+      'requestType',
+      'move-in/out request',
+    );
+    if (requestType != 'IN' && requestType != 'OUT') {
+      throw const FormatException('Invalid move-in/out request type.');
+    }
+    final gateActionStatus = _requiredString(
+      json,
+      'gateActionStatus',
+      'move-in/out request',
+    );
+    if (!const {'PENDING', 'IN_PROGRESS', 'COMPLETED'}
+        .contains(gateActionStatus)) {
+      throw const FormatException('Invalid move-in/out gate action status.');
+    }
+    return GuardMoveInOutRequest(
+      id: _requiredString(json, 'id', 'move-in/out request'),
+      name: _requiredString(json, 'name', 'move-in/out request'),
+      phone: _requiredString(json, 'phone', 'move-in/out request'),
+      blockName: _requiredString(json, 'blockName', 'move-in/out request'),
+      unitNumber: _requiredString(json, 'unitNumber', 'move-in/out request'),
+      ownerOrTenant:
+          _requiredString(json, 'ownerOrTenant', 'move-in/out request'),
+      moveInDate: _requiredString(json, 'moveInDate', 'move-in/out request'),
+      moveTime: _optionalString(json, 'moveTime', 'move-in/out request'),
+      requestType: requestType,
+      trackerStatus:
+          _optionalString(json, 'trackerStatus', 'move-in/out request'),
+      scheduledMoveInAt:
+          _optionalString(json, 'scheduledMoveInAt', 'move-in/out request'),
+      gateActionStatus: gateActionStatus,
+    );
+  }
+}
+
 class GuardVehiclesData {
   const GuardVehiclesData({required this.stats, required this.vehicles});
 
@@ -649,6 +768,20 @@ class GuardRepository {
 
   Future<GuardShiftSession?> loadShift() => _shiftStore.read();
 
+  Future<String> loadCurrentGuardName() async {
+    final response = await _request('GET', 'auth/me', includeShift: false);
+    try {
+      final user = _object(response, 'current guard');
+      final name = _requiredString(user, 'name', 'current guard').trim();
+      if (name.isEmpty) {
+        throw const FormatException('Guard name cannot be empty.');
+      }
+      return name;
+    } on FormatException catch (error) {
+      throw GuardException('Invalid current guard response: ${error.message}');
+    }
+  }
+
   Future<void> endShift() => _shiftStore.clear();
 
   Future<void> saveGateId(String gateId) => _shiftStore.setGateId(gateId);
@@ -736,6 +869,62 @@ class GuardRepository {
 
   Future<GuardVehiclesData> loadVehicles() async =>
       GuardVehiclesData.fromJson(await _request('GET', 'gatekeeper/vehicles'));
+
+  Future<List<GuardPatrolCheckpoint>> loadPatrolCheckpoints() => _loadList(
+        'gatekeeper/patrol-checkpoints',
+        GuardPatrolCheckpoint.fromJson,
+      );
+
+  Future<String> recordPatrolScan({
+    required String checkpointId,
+    double? scanLatitude,
+    double? scanLongitude,
+  }) async {
+    final response = await _request(
+      'POST',
+      'gatekeeper/patrol/scan',
+      body: {
+        'checkpointId': checkpointId,
+        if (scanLatitude != null) 'scanLatitude': scanLatitude,
+        if (scanLongitude != null) 'scanLongitude': scanLongitude,
+      },
+    );
+    try {
+      final scan = _object(response, 'patrol scan response');
+      return _requiredString(scan, 'scannedAt', 'patrol scan response');
+    } on FormatException catch (error) {
+      throw GuardException('Invalid patrol scan response: ${error.message}');
+    }
+  }
+
+  Future<List<GuardPatrolScan>> loadRecentPatrolScans({
+    int hours = 12,
+  }) =>
+      _loadList(
+        'gatekeeper/patrol/scans/recent?hours=$hours',
+        GuardPatrolScan.fromJson,
+      );
+
+  Future<List<GuardMoveInOutRequest>> loadMoveInOutRequests() => _loadList(
+        'gatekeeper/guard/move-in-out',
+        GuardMoveInOutRequest.fromJson,
+      );
+
+  Future<void> startMoveInOutGateAction(String id) async {
+    await _request(
+      'POST',
+      'gatekeeper/move-in/$id/gate-start',
+      body: const {},
+    );
+  }
+
+  Future<void> completeMoveInOutGateAction(String id) async {
+    await _request(
+      'POST',
+      'gatekeeper/move-in/$id/gate-complete',
+      body: const {},
+    );
+  }
 
   Future<List<GuardDirectoryResident>> loadDirectory({String? search}) =>
       _loadList(

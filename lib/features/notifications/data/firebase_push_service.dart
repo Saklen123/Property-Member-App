@@ -28,7 +28,7 @@ const _notificationChannel = AndroidNotificationChannel(
 );
 
 final _localNotificationInitializationSettings = InitializationSettings(
-  android: const AndroidInitializationSettings('@mipmap/ic_launcher'),
+  android: const AndroidInitializationSettings('ic_notification'),
   iOS: DarwinInitializationSettings(
     requestAlertPermission: false,
     requestBadgePermission: false,
@@ -39,15 +39,14 @@ final _localNotificationInitializationSettings = InitializationSettings(
         actions: [
           DarwinNotificationAction.plain(
             _visitorApproveAction,
-            'Accept',
-            options: {DarwinNotificationActionOption.foreground},
+            'Approve',
           ),
           DarwinNotificationAction.plain(
             _visitorDeclineAction,
-            'Decline',
+            'Reject',
             options: {
               DarwinNotificationActionOption.destructive,
-              DarwinNotificationActionOption.foreground,
+              DarwinNotificationActionOption.authenticationRequired,
             },
           ),
         ],
@@ -66,13 +65,15 @@ const _visitorApprovalNotificationDetails = NotificationDetails(
     actions: [
       AndroidNotificationAction(
         _visitorApproveAction,
-        'Accept',
-        showsUserInterface: true,
+        'Approve',
+        showsUserInterface: false,
+        cancelNotification: true,
       ),
       AndroidNotificationAction(
         _visitorDeclineAction,
-        'Decline',
-        showsUserInterface: true,
+        'Reject',
+        showsUserInterface: false,
+        cancelNotification: true,
       ),
     ],
   ),

@@ -4,6 +4,7 @@ import 'package:jinanam_property_member/core/widgets/in_app_file_preview.dart';
 import '../../../../../core/constants/app_colors.dart';
 import '../../data/society_admin_pets_repository.dart';
 import '../../../data/society_admin_api.dart';
+import 'society_admin_pet_agreement_page.dart';
 
 class SocietyAdminPetsPage extends StatefulWidget {
   const SocietyAdminPetsPage({
@@ -87,6 +88,15 @@ class _SocietyAdminPetsPageState extends State<SocietyAdminPetsPage> {
         foregroundColor: Colors.white,
         title: const Text('Manage Pets'),
         actions: [
+          IconButton(
+            tooltip: 'Pet agreement',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const SocietyAdminPetAgreementPage(),
+              ),
+            ),
+            icon: const Icon(Icons.description_outlined),
+          ),
           IconButton(
             tooltip: 'Refresh',
             onPressed: _loading ? null : _loadPets,

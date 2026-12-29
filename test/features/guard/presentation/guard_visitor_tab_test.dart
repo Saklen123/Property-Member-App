@@ -267,6 +267,98 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('looks up visitor details by mobile number while registering', (
+    tester,
+  ) async {
+    final client = MockClient((request) async {
+      switch (request.url.path) {
+        case '/api/units':
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 'unit-1',
+                'number': '101',
+                'blockName': 'A',
+                'displayName': null,
+                'unitCategory': 'FLAT',
+              },
+            ]),
+            200,
+          );
+        case '/api/gatekeeper/visitors/lookup':
+          expect(request.method, 'GET');
+          expect(request.url.queryParameters['q'], '+91 9876543210');
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 'expected-visitor-1',
+                'visitorCode': '1200',
+                'unitId': 'unit-1',
+                'unitLabel': 'A-101',
+                'visitorName': 'Guest Visitor',
+                'countryCode': '+91',
+                'mobileNumber': '9876543210',
+                'numberOfGuests': 2,
+                'vehicleNumber': '',
+                'purpose': 'Delivery (Grocery)',
+                'subPurpose': 'Zepto',
+                'notes': 'Leave at reception',
+                'expectedDate': '2026-12-24',
+                'expectedTime': null,
+                'source': 'PRE_APPROVED',
+                'photoUrl': null,
+                'expectedVisitorId': 'expected-visitor-1',
+                'isRepeatVisitor': false,
+              },
+            ]),
+            200,
+          );
+        default:
+          fail('Unexpected request ${request.url}');
+      }
+    });
+    final repository = GuardRepository(
+      sessionStore: _MemoryAuthStore(),
+      shiftStore: _MemoryShiftStore(),
+      client: client,
+      baseUrl: Uri.parse('https://api.example.test/api'),
+    );
+    addTearDown(() {
+      repository.close();
+      client.close();
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: GuardVisitorTab(
+            repository: repository,
+            gateId: 'gate-1',
+            isActive: false,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final mobileField = find.byKey(const ValueKey('visitor-mobile-number'));
+    await tester.ensureVisible(mobileField);
+    await tester.enterText(
+      find.descendant(of: mobileField, matching: find.byType(TextField)),
+      '9876543210',
+    );
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Guest Visitor'), findsOneWidget);
+    expect(
+      find.textContaining('Pre-approved pass loaded for Guest Visitor'),
+      findsOneWidget,
+    );
+    expect(find.text('A-101'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('shows upcoming visitors from active resident passes', (
     tester,
   ) async {

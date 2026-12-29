@@ -25,6 +25,7 @@ void main() {
               'blockName': 'Tower 1',
               'unitCategory': 'FLAT',
               'societyName': 'Jinanam Residency',
+              'residentType': 'OWNER',
             },
             {
               'unitId': 'unit-2',
@@ -32,6 +33,7 @@ void main() {
               'blockName': 'Tower 2',
               'unitCategory': 'FLAT',
               'societyName': 'Jinanam Residency',
+              'residentType': 'TENANT',
             },
           ],
         },
@@ -45,6 +47,7 @@ void main() {
       expect(profile.name, 'Tarun Patel');
       expect(profile.photoUrl, 'https://images.example.com/profile.jpg');
       expect(profile.unitSummary, 'Tower 2 • Unit B-204');
+      expect(profile.membershipType, 'TENANT');
 
       profile.applyToHeader();
       expect(SelectedFlat.residentName.value, 'Tarun Patel');

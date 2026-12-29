@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../../../core/network/api_config.dart';
+import '../../../core/utils/html_to_plain_text.dart';
 import '../../auth/data/auth_models.dart';
 import '../../auth/data/auth_session_store.dart';
 
@@ -22,6 +23,7 @@ class ResidentUserAgreement {
     required this.version,
     required this.title,
     required this.content,
+    required this.htmlContent,
     required this.publishedAt,
   });
 
@@ -29,20 +31,42 @@ class ResidentUserAgreement {
   final String version;
   final String title;
   final String content;
+  final String htmlContent;
   final DateTime? publishedAt;
 
   factory ResidentUserAgreement.fromJson(Object? value) {
     if (value is! Map<String, dynamic>) {
       throw const FormatException('Expected an agreement object.');
     }
+    final htmlContent = _requiredString(value, 'content', 'agreement');
     return ResidentUserAgreement(
       id: _requiredString(value, 'id', 'agreement'),
       version: _requiredString(value, 'version', 'agreement'),
       title: _requiredString(value, 'title', 'agreement'),
-      content: _plainTextFromHtml(
-        _requiredString(value, 'content', 'agreement'),
-      ),
+      content: htmlToPlainText(htmlContent),
+      htmlContent: htmlContent,
       publishedAt: _optionalDate(value, 'publishedAt', 'agreement'),
+    );
+  }
+}
+
+class ResidentUserAgreementAcceptance {
+  const ResidentUserAgreementAcceptance({
+    this.acceptedAt,
+    this.memberType,
+  });
+
+  final DateTime? acceptedAt;
+  final String? memberType;
+
+  factory ResidentUserAgreementAcceptance.fromJson(Object? value) {
+    if (value == null) return const ResidentUserAgreementAcceptance();
+    if (value is! Map<String, dynamic>) {
+      throw const FormatException('Expected an agreement acceptance object.');
+    }
+    return ResidentUserAgreementAcceptance(
+      acceptedAt: _optionalDate(value, 'acceptedAt', 'agreement acceptance'),
+      memberType: _optionalString(value, 'memberType', 'agreement acceptance'),
     );
   }
 }
@@ -51,16 +75,18 @@ class ResidentUserAgreementStatus {
   const ResidentUserAgreementStatus({
     required this.accepted,
     required this.agreement,
+    this.acceptance = const ResidentUserAgreementAcceptance(),
   });
 
   final bool accepted;
   final ResidentUserAgreement? agreement;
+  final ResidentUserAgreementAcceptance acceptance;
 
   factory ResidentUserAgreementStatus.fromJson(Object? value) {
     if (value is! Map<String, dynamic>) {
       throw const FormatException('Expected an agreement status object.');
     }
-    final accepted = value['accepted'];
+    final accepted = value['accepted'] ?? value['acceptedCurrentVersion'];
     if (accepted is! bool) {
       throw const FormatException('Invalid "accepted" in agreement status.');
     }
@@ -70,6 +96,9 @@ class ResidentUserAgreementStatus {
       agreement: agreementValue == null
           ? null
           : ResidentUserAgreement.fromJson(agreementValue),
+      acceptance: ResidentUserAgreementAcceptance.fromJson(
+        value['acceptance'],
+      ),
     );
   }
 }
@@ -104,10 +133,17 @@ class ResidentUserAgreementRepository {
     }
   }
 
-  Future<void> accept(String agreementId) async {
-    await _post(
+  Future<ResidentUserAgreementAcceptance> accept(String agreementId) async {
+    final response = await _post(
       'user-agreement/resident/accept/${Uri.encodeComponent(agreementId)}',
     );
+    try {
+      return ResidentUserAgreementAcceptance.fromJson(response);
+    } on FormatException catch (error) {
+      throw ResidentUserAgreementException(
+        'The server returned invalid acceptance details: ${error.message}',
+      );
+    }
   }
 
   Future<Object?> _get(String path) async => _request('GET', path, body: null);
@@ -206,6 +242,16 @@ String _requiredString(
   throw FormatException('Invalid "$key" in $context.');
 }
 
+String? _optionalString(
+  Map<String, dynamic> json,
+  String key,
+  String context,
+) {
+  final value = json[key];
+  if (value == null || value is String) return value as String?;
+  throw FormatException('Invalid "$key" in $context.');
+}
+
 DateTime? _optionalDate(
   Map<String, dynamic> json,
   String key,
@@ -219,75 +265,4 @@ DateTime? _optionalDate(
   final date = DateTime.tryParse(value);
   if (date == null) throw FormatException('Invalid "$key" in $context.');
   return date;
-}
-
-String _plainTextFromHtml(String content) {
-  final withoutTags = content
-      .replaceAll(
-        RegExp(r'<(script|style)\b[^>]*>[\s\S]*?</\1>', caseSensitive: false),
-        '',
-      )
-      .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
-      .replaceAll(RegExp(r'<li\b[^>]*>', caseSensitive: false), '\n• ')
-      .replaceAll(RegExp(r'</li\s*>', caseSensitive: false), '\n')
-      .replaceAll(
-        RegExp(
-          r'</(p|div|h[1-6]|section|article|blockquote|tr)\s*>',
-          caseSensitive: false,
-        ),
-        '\n',
-      )
-      .replaceAll(RegExp(r'<hr\b[^>]*>', caseSensitive: false), '\n')
-      .replaceAll(RegExp(r'<[^>]+>'), '');
-
-  const namedEntities = {
-    'amp': '&',
-    'apos': "'",
-    'bull': '•',
-    'copy': '©',
-    'gt': '>',
-    'hellip': '…',
-    'ldquo': '“',
-    'lsquo': '‘',
-    'lt': '<',
-    'mdash': '—',
-    'nbsp': ' ',
-    'ndash': '–',
-    'quot': '"',
-    'rdquo': '”',
-    'reg': '®',
-    'rsquo': '’',
-    'trade': '™',
-  };
-  final decoded = withoutTags.replaceAllMapped(
-    RegExp(r'&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]+);', caseSensitive: false),
-    (match) {
-      final entity = match.group(1)!.toLowerCase();
-      final namedValue = namedEntities[entity];
-      if (namedValue != null) return namedValue;
-      if (entity.startsWith('#x')) {
-        final codePoint = int.tryParse(entity.substring(2), radix: 16);
-        return codePoint == null ||
-                codePoint < 0 ||
-                codePoint > 0x10ffff
-            ? '\uFFFD'
-            : String.fromCharCode(codePoint);
-      }
-      if (entity.startsWith('#')) {
-        final codePoint = int.tryParse(entity.substring(1));
-        return codePoint == null ||
-                codePoint < 0 ||
-                codePoint > 0x10ffff
-            ? '\uFFFD'
-            : String.fromCharCode(codePoint);
-      }
-      return match[0]!;
-    },
-  );
-  return decoded
-      .replaceAll('\r\n', '\n')
-      .replaceAll(RegExp(r'[ \t]*\n[ \t]*'), '\n')
-      .replaceAll(RegExp(r'[ \t]{2,}'), ' ')
-      .replaceAll(RegExp(r'\n{3,}'), '\n\n')
-      .trim();
 }

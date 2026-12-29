@@ -41,6 +41,100 @@ void main() {
     expect(data.moveIns.single.name, 'Anita Rao');
     expect(data.moveOuts.single.unitLabel, 'A · 101');
   });
+
+  test('loads web workflow tabs and sends move-out actions to their routes',
+      () async {
+    final requests = <http.Request>[];
+    final client = MockClient((request) async {
+      requests.add(request);
+      final payload = switch (request.url.path) {
+        '/api/gatekeeper/move-in/move-in-1' => {
+            'request': _moveInJson,
+            'documentsChecked': true,
+            'checklistItems': [
+              {'label': 'Identity proof', 'checked': true},
+            ],
+          },
+        '/api/gatekeeper/move-in' => [_moveInJson],
+        '/api/gatekeeper/move-out' => [_moveOutJson],
+        '/api/gatekeeper/move-out/pending' => [
+            {
+              'slNo': 1,
+              'unitId': 'unit-1',
+              'unitLabel': 'A · 101',
+              'initiatedDate': '2026-12-01T10:00:00.000Z',
+            },
+          ],
+        '/api/gatekeeper/move-out/moved-out' => [
+            {
+              'slNo': 2,
+              'unitId': 'unit-2',
+              'unitLabel': 'B · 202',
+              'movedOutDate': '2026-11-30T10:00:00.000Z',
+            },
+          ],
+        '/api/gatekeeper/move-out/summary' => {
+            'totalAmountDue': null,
+            'totalExcessPaymentsAndIncentives': null,
+            'net': null,
+            'totalDefaulters': null,
+            'paidIntimationsCount': 2,
+          },
+        _ => <String, Object?>{},
+      };
+      return http.Response(jsonEncode(payload), 200);
+    });
+    addTearDown(client.close);
+    final repository = SocietyAdminGatekeeperRepository(
+      api: SocietyAdminApi(
+        client: client,
+        sessionStore: _SessionStore(),
+        baseUrl: Uri.parse('https://api.example.com/api'),
+      ),
+    );
+
+    final data = await repository.loadMoveInOutDashboard();
+    expect(data.activeMoveIns.single.name, 'Anita Rao');
+    expect(data.moveInHistory.single.name, 'Anita Rao');
+    expect(data.pendingMoveOuts.single.unitLabel, 'A · 101');
+    expect(data.movedOuts.single.unitLabel, 'B · 202');
+    expect(data.moveOutSummary.paidIntimationsCount, 2);
+    final moveInDetail = await repository.loadMoveInDetail('move-in-1');
+    expect(moveInDetail.documentsChecked, isTrue);
+    expect(moveInDetail.checklistItems, ['Identity proof: Checked']);
+
+    await repository.scheduleMoveIn(
+      id: 'move-in-1',
+      scheduledMoveInAt: '2026-12-02T10:00:00.000Z',
+    );
+    await repository.allowMoveOut('unit-1');
+    await repository.setMoveOutHasDues(unitId: 'unit-1', hasDues: true);
+    await repository.recordMoveOutPaymentIntimation('unit-1');
+    await repository.deletePendingMoveOut('unit-1');
+
+    final writes = requests.where((request) => request.method != 'GET');
+    expect(
+      writes.map((request) => '${request.method} ${request.url.path}'),
+      containsAll([
+        'POST /api/gatekeeper/move-in/move-in-1/schedule',
+        'POST /api/gatekeeper/move-out/unit-1/allow',
+        'PATCH /api/gatekeeper/move-out/unit-1/has-dues',
+        'POST /api/gatekeeper/move-out/payment-intimations',
+        'DELETE /api/gatekeeper/move-out/pending/unit-1',
+      ]),
+    );
+    final schedule = writes.firstWhere(
+      (request) => request.url.path.endsWith('/schedule'),
+    );
+    expect(
+      jsonDecode(schedule.body),
+      {'scheduledMoveInAt': '2026-12-02T10:00:00.000Z'},
+    );
+    final hasDues = writes.firstWhere(
+      (request) => request.url.path.endsWith('/has-dues'),
+    );
+    expect(jsonDecode(hasDues.body), {'hasDues': true});
+  });
 }
 
 const _moveInJson = {

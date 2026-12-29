@@ -487,6 +487,8 @@ class _GuardVisitorTabState extends State<GuardVisitorTab> {
   final _codeController = TextEditingController();
   final _searchController = TextEditingController();
 
+  Timer? _visitorLookupDebounce;
+  int _visitorLookupRequestId = 0;
   List<GuardUnit> _units = const [];
   List<GuardVisitor> _visitors = const [];
   List<GuardUpcomingVisitor> _upcomingVisitors = const [];
@@ -531,6 +533,7 @@ class _GuardVisitorTabState extends State<GuardVisitorTab> {
   @override
   void dispose() {
     _pollTimer?.cancel();
+    _visitorLookupDebounce?.cancel();
     _nameController.dispose();
     _customPurposeController.dispose();
     _vehicleController.dispose();
@@ -726,6 +729,8 @@ class _GuardVisitorTabState extends State<GuardVisitorTab> {
       return;
     }
     final isPreApproved = _expectedVisitorId != null;
+    _visitorLookupDebounce?.cancel();
+    _visitorLookupRequestId++;
     setState(() {
       _submitting = true;
       _uploadingPhoto = true;
@@ -809,6 +814,47 @@ class _GuardVisitorTabState extends State<GuardVisitorTab> {
       setState(() => _lookupError = 'Enter a visitor pass code.');
       return;
     }
+    _visitorLookupDebounce?.cancel();
+    await _loadVisitorDetails(query, missingIsError: true);
+  }
+
+  void _onMobileNumberChanged(String value) {
+    _scheduleMobileLookup(value);
+    setState(() {
+      _mobileNumber = value;
+      _lookingUpVisitor = false;
+      _lookupError = null;
+      _lookupMessage = null;
+      _lookupMatches = const [];
+      _visitorCode = null;
+      _expectedVisitorId = null;
+    });
+  }
+
+  void _scheduleMobileLookup(String value) {
+    _visitorLookupDebounce?.cancel();
+    final requestId = ++_visitorLookupRequestId;
+    final digitCount = value.replaceAll(RegExp(r'\D'), '').length;
+    if (digitCount < 10) return;
+
+    _visitorLookupDebounce = Timer(const Duration(milliseconds: 400), () {
+      _visitorLookupDebounce = null;
+      unawaited(
+        _loadVisitorDetails(
+          value.trim(),
+          missingIsError: false,
+          requestId: requestId,
+        ),
+      );
+    });
+  }
+
+  Future<void> _loadVisitorDetails(
+    String query, {
+    required bool missingIsError,
+    int? requestId,
+  }) async {
+    final activeRequestId = requestId ?? ++_visitorLookupRequestId;
     setState(() {
       _lookingUpVisitor = true;
       _lookupError = null;
@@ -819,10 +865,15 @@ class _GuardVisitorTabState extends State<GuardVisitorTab> {
     });
     try {
       final matches = await widget.repository.lookupVisitors(query);
-      if (!mounted) return;
+      if (!mounted || activeRequestId != _visitorLookupRequestId) return;
       if (matches.isEmpty) {
         setState(() {
-          _lookupError = 'No visitor found for this code or mobile number.';
+          if (missingIsError) {
+            _lookupError = 'No visitor found for this code or mobile number.';
+          } else {
+            _lookupMessage =
+                'No previous visitor record found — continue entering details.';
+          }
         });
       } else if (matches.length == 1) {
         _applyVisitorLookup(matches.single);
@@ -833,16 +884,18 @@ class _GuardVisitorTabState extends State<GuardVisitorTab> {
         });
       }
     } on GuardException catch (error) {
-      if (!mounted) return;
+      if (!mounted || activeRequestId != _visitorLookupRequestId) return;
       setState(() => _lookupError = error.message);
     } on FormatException catch (error) {
-      if (!mounted) return;
+      if (!mounted || activeRequestId != _visitorLookupRequestId) return;
       setState(
         () =>
             _lookupError = 'Invalid visitor lookup response: ${error.message}',
       );
     } finally {
-      if (mounted) setState(() => _lookingUpVisitor = false);
+      if (mounted && activeRequestId == _visitorLookupRequestId) {
+        setState(() => _lookingUpVisitor = false);
+      }
     }
   }
 
@@ -1143,7 +1196,10 @@ class _GuardVisitorTabState extends State<GuardVisitorTab> {
                       textCapitalization: TextCapitalization.characters,
                       onSubmitted: (_) => _lookupVisitorByCode(),
                       onChanged: (_) {
+                        _visitorLookupDebounce?.cancel();
+                        _visitorLookupRequestId++;
                         setState(() {
+                          _lookingUpVisitor = false;
                           _lookupError = null;
                           _lookupMessage = null;
                           _lookupMatches = const [];
@@ -1247,6 +1303,22 @@ class _GuardVisitorTabState extends State<GuardVisitorTab> {
                   style: TextStyle(color: AppColors.grey, fontSize: 12),
                 ),
                 const SizedBox(height: 17),
+                CountryPhoneField(
+                  key: const ValueKey('visitor-mobile-number'),
+                  value: _mobileNumber,
+                  label: 'Mobile number *',
+                  onChanged: _onMobileNumberChanged,
+                  validator: (value) {
+                    final digits = (value ?? '').replaceAll(
+                      RegExp(r'\D'),
+                      '',
+                    );
+                    return digits.length < 7
+                        ? 'Enter a valid mobile number.'
+                        : null;
+                  },
+                ),
+                const SizedBox(height: 13),
                 if (_loadingLookups)
                   const LinearProgressIndicator(minHeight: 2)
                 else if (_displayableUnits.isEmpty)
@@ -1302,21 +1374,6 @@ class _GuardVisitorTabState extends State<GuardVisitorTab> {
                   validator: (value) => value == null || value.trim().isEmpty
                       ? 'Enter the visitor name.'
                       : null,
-                ),
-                const SizedBox(height: 13),
-                CountryPhoneField(
-                  value: _mobileNumber,
-                  label: 'Mobile number *',
-                  onChanged: (value) => setState(() => _mobileNumber = value),
-                  validator: (value) {
-                    final digits = (value ?? '').replaceAll(
-                      RegExp(r'\D'),
-                      '',
-                    );
-                    return digits.length < 7
-                        ? 'Enter a valid mobile number.'
-                        : null;
-                  },
                 ),
                 const SizedBox(height: 13),
                 DropdownButtonFormField<String>(
@@ -3121,6 +3178,9 @@ class GuardProfileTab extends StatelessWidget {
   const GuardProfileTab({
     required this.shift,
     required this.profile,
+    this.guardName,
+    this.onOpenDirectory,
+    this.onOpenMoveInOut,
     required this.gateName,
     required this.onLockShift,
     required this.onSignOut,
@@ -3130,6 +3190,9 @@ class GuardProfileTab extends StatelessWidget {
 
   final GuardShiftSession? shift;
   final AuthProfile profile;
+  final String? guardName;
+  final VoidCallback? onOpenDirectory;
+  final VoidCallback? onOpenMoveInOut;
   final String? gateName;
   final VoidCallback? onLockShift;
   final VoidCallback onSignOut;
@@ -3159,7 +3222,7 @@ class GuardProfileTab extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               Text(
-                shift?.name ?? profile.sublabel,
+                guardName ?? shift?.name ?? profile.sublabel,
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   fontSize: 19,
@@ -3190,6 +3253,50 @@ class GuardProfileTab extends StatelessWidget {
             ],
           ),
         ),
+        if (onOpenDirectory != null || onOpenMoveInOut != null) ...[
+          const SizedBox(height: 18),
+          const _SectionHeading(
+            title: 'Security tools',
+            subtitle: 'Directory and resident move requests',
+          ),
+          const SizedBox(height: 10),
+          _CardSurface(
+            child: Column(
+              children: [
+                if (onOpenDirectory != null)
+                  Material(
+                    color: Colors.transparent,
+                    child: ListTile(
+                      leading: const Icon(
+                        Icons.menu_book_outlined,
+                        color: AppColors.primary,
+                      ),
+                      title: const Text('Directory'),
+                      subtitle: const Text('Find residents and unit details'),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: onOpenDirectory,
+                    ),
+                  ),
+                if (onOpenDirectory != null && onOpenMoveInOut != null)
+                  const Divider(height: 1, indent: 16, endIndent: 16),
+                if (onOpenMoveInOut != null)
+                  Material(
+                    color: Colors.transparent,
+                    child: ListTile(
+                      leading: const Icon(
+                        Icons.move_down_rounded,
+                        color: AppColors.primary,
+                      ),
+                      title: const Text('Move In/Out'),
+                      subtitle: const Text('Handle approved gate requests'),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: onOpenMoveInOut,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
         OutlinedButton.icon(
           onPressed: signingOut ? null : onSignOut,

@@ -102,6 +102,58 @@ class PetRepository {
     }
   }
 
+  Future<ResidentPetAgreementStatus> loadPetAgreementStatus({
+    required String unitId,
+  }) async {
+    final session = await _readResidentSession();
+    final query = Uri(queryParameters: {'unitId': unitId}).query;
+    final response = await _request(
+      'GET',
+      'pet-agreement/status?$query',
+      accessToken: session.accessToken,
+    );
+    try {
+      return ResidentPetAgreementStatus.fromJson(response, unitId: unitId);
+    } on FormatException catch (error) {
+      throw PetManagementException(
+        'Invalid pet agreement status response: ${error.message}',
+      );
+    }
+  }
+
+  Future<String> acceptPetAgreement({
+    required String unitId,
+    required String agreementVersion,
+    required String agreementVersionId,
+  }) async {
+    final session = await _readResidentSession();
+    final response = await _request(
+      'POST',
+      'pet-agreement/accept',
+      accessToken: session.accessToken,
+      body: {
+        'acknowledged': true,
+        'agreementVersion': agreementVersion,
+        'agreementVersionId': agreementVersionId,
+        'unitId': unitId,
+      },
+    );
+    try {
+      final acceptance = _requireObject(response, 'pet agreement acceptance');
+      final acceptedAt = acceptance['acceptedAt'];
+      if (acceptedAt is String && DateTime.tryParse(acceptedAt) != null) {
+        return acceptedAt;
+      }
+      throw const FormatException(
+        'Invalid "acceptedAt" in pet agreement acceptance; expected a string.',
+      );
+    } on FormatException catch (error) {
+      throw PetManagementException(
+        'Invalid pet agreement acceptance response: ${error.message}',
+      );
+    }
+  }
+
   Future<ResidentPet> createPet({
     required String unitId,
     required PetFormInput input,

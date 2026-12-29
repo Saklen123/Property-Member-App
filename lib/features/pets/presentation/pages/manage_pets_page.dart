@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../data/pet_models.dart';
 import '../../data/pet_repository.dart';
+import 'resident_pet_agreement_page.dart';
 
 class ManagePetsPage extends StatefulWidget {
   const ManagePetsPage({super.key});
@@ -17,9 +18,13 @@ class ManagePetsPage extends StatefulWidget {
 class _ManagePetsPageState extends State<ManagePetsPage> {
   final PetRepository _repository = PetRepository();
   List<ResidentPet> _pets = const [];
+  ResidentPetAgreementStatus? _agreementStatus;
   String? _unitId;
+  String _unitLabel = '—';
   String? _error;
+  String? _agreementError;
   bool _isLoading = true;
+  bool _agreementLoading = true;
 
   @override
   void initState() {
@@ -40,19 +45,37 @@ class _ManagePetsPageState extends State<ManagePetsPage> {
         _error = null;
       });
     }
+    setState(() {
+      _agreementLoading = true;
+      _agreementError = null;
+    });
     try {
       final result = await _repository.loadMyPets();
+      ResidentPetAgreementStatus? agreementStatus;
+      String? agreementError;
+      try {
+        agreementStatus = await _repository.loadPetAgreementStatus(
+          unitId: result.unitId,
+        );
+      } on PetManagementException catch (error) {
+        agreementError = error.message;
+      }
       if (!mounted) return;
       setState(() {
         _unitId = result.unitId;
+        _unitLabel = result.unitLabel;
         _pets = result.pets;
+        _agreementStatus = agreementStatus;
+        _agreementError = agreementError;
         _isLoading = false;
+        _agreementLoading = false;
         _error = null;
       });
     } on PetManagementException catch (error) {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
+        _agreementLoading = false;
         _error = error.message;
       });
     }
@@ -61,6 +84,24 @@ class _ManagePetsPageState extends State<ManagePetsPage> {
   Future<void> _openForm({ResidentPet? pet}) async {
     final unitId = _unitId;
     if (unitId == null) return;
+    final status = _agreementStatus;
+    if (_agreementLoading || status == null) {
+      _showMessage(
+        _agreementError ?? 'Could not verify the pet agreement. Please retry.',
+      );
+      return;
+    }
+    if (!status.enablePetOption) {
+      _showMessage('Pet registration is disabled by your society.');
+      return;
+    }
+    if (status.hasPublishedAgreement && !status.acceptedCurrentVersion) {
+      final acceptedAt = await _openAgreement();
+      if (acceptedAt == null || !mounted) return;
+      setState(() {
+        _agreementStatus = status.withAcceptance(acceptedAt);
+      });
+    }
     final savedPet = await showModalBottomSheet<ResidentPet>(
       context: context,
       isScrollControlled: true,
@@ -92,6 +133,23 @@ class _ManagePetsPageState extends State<ManagePetsPage> {
     );
   }
 
+  Future<String?> _openAgreement() async {
+    final unitId = _unitId;
+    if (unitId == null) return null;
+    final acceptedAt = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(
+        builder: (_) => ResidentPetAgreementPage(
+          unitId: unitId,
+          unitLabel: _unitLabel,
+        ),
+      ),
+    );
+    if (acceptedAt != null && mounted) {
+      _showMessage('Pet agreement accepted.');
+    }
+    return acceptedAt;
+  }
+
   Future<void> _openDocument(String? url, String title) async {
     if (url == null || url.isEmpty) return;
     final uri = Uri.tryParse(url);
@@ -113,6 +171,9 @@ class _ManagePetsPageState extends State<ManagePetsPage> {
     );
   }
 
+  bool get _canManagePets =>
+      !_agreementLoading && _agreementStatus?.enablePetOption == true;
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -123,7 +184,10 @@ class _ManagePetsPageState extends State<ManagePetsPage> {
         surfaceTintColor: Colors.transparent,
         title: const Text('Manage Pets'),
         actions: [
-          if (!_isLoading && _error == null && _unitId != null)
+          if (!_isLoading &&
+              _error == null &&
+              _unitId != null &&
+              _canManagePets)
             IconButton(
               tooltip: 'Add pet',
               onPressed: () => _openForm(),
@@ -153,6 +217,54 @@ class _ManagePetsPageState extends State<ManagePetsPage> {
                         ),
                       ),
                       const SizedBox(height: 16),
+                      if (_agreementLoading)
+                        const LinearProgressIndicator(minHeight: 2)
+                      else if (_agreementStatus != null)
+                        Card(
+                          color: AppColors.white,
+                          elevation: 0,
+                          child: ListTile(
+                            leading: Icon(
+                              _agreementStatus!.acceptedCurrentVersion
+                                  ? Icons.check_circle_outline_rounded
+                                  : Icons.description_outlined,
+                              color: _agreementStatus!.acceptedCurrentVersion
+                                  ? AppColors.success
+                                  : AppColors.primary,
+                            ),
+                            title: const Text(
+                              'Pet Agreement',
+                              style: TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            subtitle: Text(
+                              _agreementStatus!.acceptedCurrentVersion
+                                  ? 'Accepted'
+                                  : _agreementStatus!.hasPublishedAgreement
+                                      ? 'Review and accept the current version'
+                                      : 'No agreement published',
+                            ),
+                            trailing: const Icon(Icons.chevron_right_rounded),
+                            onTap: _openAgreement,
+                          ),
+                        )
+                      else if (_agreementError != null)
+                        Card(
+                          color: AppColors.redTint,
+                          elevation: 0,
+                          child: ListTile(
+                            title: const Text('Could not load Pet Agreement'),
+                            subtitle: Text(_agreementError!),
+                            trailing: IconButton(
+                              tooltip: 'Retry',
+                              onPressed: () => _loadPets(refreshing: true),
+                              icon: const Icon(Icons.refresh_rounded),
+                            ),
+                          ),
+                        ),
+                      if (_agreementLoading ||
+                          _agreementStatus != null ||
+                          _agreementError != null)
+                        const SizedBox(height: 16),
                       Row(
                         children: [
                           const Expanded(
@@ -188,15 +300,16 @@ class _ManagePetsPageState extends State<ManagePetsPage> {
                     ],
                   ),
                 ),
-      floatingActionButton: !_isLoading && _error == null && _unitId != null
-          ? FloatingActionButton.extended(
-              onPressed: () => _openForm(),
-              backgroundColor: AppColors.primary,
-              foregroundColor: Colors.white,
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Add Pet'),
-            )
-          : null,
+      floatingActionButton:
+          !_isLoading && _error == null && _unitId != null && _canManagePets
+              ? FloatingActionButton.extended(
+                  onPressed: () => _openForm(),
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                  icon: const Icon(Icons.add_rounded),
+                  label: const Text('Add Pet'),
+                )
+              : null,
     );
   }
 }

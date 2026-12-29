@@ -26,8 +26,14 @@ flutter run --dart-define=API_BASE_URL=https://api.example.com/api
 
 Authentication verifies the email and password, then requires the user to
 select one of the returned Admin or Resident profiles. Security/Guard profiles
-are intentionally hidden in this app. Admin sign-in is connected, but the
-admin workspace has not been added yet.
+are intentionally hidden in this app.
+
+## Opinion polls
+
+Society admins can create and manage polls from **Community > Opinion Poll**.
+Residents can vote and review their responses from **More > Activity > Opinion
+Polls**. The Opinion Poll endpoints must be deployed on the configured API
+host for these screens to load.
 
 ## Android release for Google Play
 

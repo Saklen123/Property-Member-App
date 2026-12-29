@@ -58,7 +58,6 @@ void main() {
 
       for (final module in [
         'Gatekeeper',
-        'Move In/Out',
         'Staff Manager',
         'Amenity & Event',
         'Construction Update',
@@ -86,8 +85,41 @@ void main() {
         await tester.pumpAndSettle();
       }
 
+      expect(find.text('Move In/Out'), findsNothing);
       expect(find.text('Announcements'), findsNothing);
       expect(find.text('Admin Reports'), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'opens Move In/Out inside Gatekeeper for move-in/out-only admins',
+    (tester) async {
+      final client = _profileClient();
+      addTearDown(client.close);
+      final profileRepository = _createProfileRepository(client);
+      addTearDown(profileRepository.close);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SocietyAdminHomePage(
+            isAdminAccess: true,
+            assignedModules: const {'move-in-out'},
+            profileRepository: profileRepository,
+            adsRepository: _createAdsRepository(client),
+          ),
+        ),
+      );
+
+      expect(find.text('Gatekeeper'), findsWidgets);
+      expect(find.text('Move In/Out'), findsNothing);
+      await tester.tap(find.text('Gatekeeper').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(find.text('Move In/Out'), findsOneWidget);
+      expect(find.text('Visitors'), findsNothing);
+      expect(find.text('New Move-Out'), findsOneWidget);
+      expect(find.bySemanticsLabel('Initiate Move Out'), findsOneWidget);
     },
   );
 

@@ -24,12 +24,12 @@ import '../../community_rules/presentation/pages/society_admin_community_rules_p
 import '../../construction/presentation/pages/society_admin_construction_page.dart';
 import '../../expense/presentation/pages/society_admin_expense_page.dart';
 import '../../gatekeeper/presentation/pages/society_admin_gatekeeper_page.dart';
-import '../../gatekeeper/presentation/pages/society_admin_move_in_out_page.dart';
 import '../../helpdesk/presentation/pages/society_admin_helpdesk_page.dart';
 import '../../income/presentation/pages/society_admin_income_page.dart';
 import '../../parking/presentation/pages/society_admin_parking_page.dart';
 import '../../pets/presentation/pages/society_admin_pets_page.dart';
 import '../../data/society_admin_api.dart';
+import '../../../opinion_poll/presentation/society_admin_opinion_poll_page.dart';
 import '../../profile/data/society_admin_profile_repository.dart';
 import '../../profile/presentation/pages/society_admin_profile_page.dart';
 import '../../reports/presentation/pages/society_admin_reports_page.dart';
@@ -56,14 +56,6 @@ const _societyAdminModules = <_SocietyAdminModule>[
     subtitle: 'Add, view, and edit site and resident staff',
     icon: Icons.badge_outlined,
     accessKey: 'staff',
-  ),
-  _SocietyAdminModule(
-    id: _ModuleId.moveInOut,
-    category: 'Operations',
-    title: 'Move In/Out',
-    subtitle: 'View move-in requests and move-out records',
-    icon: Icons.local_shipping_outlined,
-    accessKey: 'move-in-out',
   ),
   _SocietyAdminModule(
     id: _ModuleId.amenityEvent,
@@ -104,6 +96,14 @@ const _societyAdminModules = <_SocietyAdminModule>[
     subtitle: 'Add, view, and edit community announcements',
     icon: Icons.announcement_outlined,
     accessKey: 'announcements',
+  ),
+  _SocietyAdminModule(
+    id: _ModuleId.opinionPoll,
+    category: 'Community',
+    title: 'Opinion Poll',
+    subtitle: 'Create polls and review resident responses',
+    icon: Icons.poll_outlined,
+    accessKey: 'opinion-poll',
   ),
   _SocietyAdminModule(
     id: _ModuleId.construction,
@@ -260,15 +260,33 @@ class _SocietyAdminHomePageState extends State<SocietyAdminHomePage> {
   }
 
   bool _canAccessModule(_ModuleId id) {
+    if (id == _ModuleId.opinionPoll && widget.isAdminAccess) return false;
     if (!widget.isAdminAccess) return true;
+    if (id == _ModuleId.gatekeeper &&
+        const {'visitor_entry', 'move-in-out'}
+            .any(widget.assignedModules.contains)) {
+      return true;
+    }
     final module = _societyAdminModules.where((item) => item.id == id);
     if (module.isEmpty) return false;
     final accessKey = module.first.accessKey;
     if (accessKey == null || widget.assignedModules.contains(accessKey)) {
       return true;
     }
-    return id == _ModuleId.gatekeeper &&
-        widget.assignedModules.contains('visitor_entry');
+    return false;
+  }
+
+  Set<SocietyAdminGatekeeperSection>? get _gatekeeperSections {
+    if (!widget.isAdminAccess ||
+        widget.assignedModules.contains('gatekeeper')) {
+      return null;
+    }
+    return {
+      if (widget.assignedModules.contains('visitor_entry'))
+        SocietyAdminGatekeeperSection.visitors,
+      if (widget.assignedModules.contains('move-in-out'))
+        SocietyAdminGatekeeperSection.moveInOut,
+    };
   }
 
   bool get _hasFinanceAccess =>
@@ -276,10 +294,11 @@ class _SocietyAdminHomePageState extends State<SocietyAdminHomePage> {
       const {'income', 'expense', 'bank-cash', 'accounts'}
           .any(widget.assignedModules.contains);
 
-  List<_SocietyAdminModule> get _availableModules =>
-      _societyAdminModules.where((module) => _canAccessModule(module.id)).toList(
-            growable: false,
-          );
+  List<_SocietyAdminModule> get _availableModules => _societyAdminModules
+      .where((module) => _canAccessModule(module.id))
+      .toList(
+        growable: false,
+      );
 
   void _showAccessDenied(String moduleName) {
     Navigator.of(context).push(
@@ -370,12 +389,9 @@ class _SocietyAdminHomePageState extends State<SocietyAdminHomePage> {
         _ModuleId.bankCash => const SocietyAdminBankCashPage(),
         _ModuleId.accounts => const SocietyAdminAccountsPage(),
         _ModuleId.gatekeeper => SocietyAdminGatekeeperPage(
-            visitorEntryOnly: widget.isAdminAccess &&
-                !widget.assignedModules.contains('gatekeeper') &&
-                widget.assignedModules.contains('visitor_entry'),
+            visibleSections: _gatekeeperSections,
           ),
         _ModuleId.staffManager => const SocietyAdminStaffManagerPage(),
-        _ModuleId.moveInOut => const SocietyAdminMoveInOutPage(),
         _ModuleId.parking => const SocietyAdminParkingPage(),
         _ModuleId.managePets => const SocietyAdminPetsPage(),
         _ModuleId.amenityEvent => const SocietyAdminAmenityEventPage(),
@@ -394,6 +410,7 @@ class _SocietyAdminHomePageState extends State<SocietyAdminHomePage> {
             ),
           ),
         _ModuleId.announcements => const SocietyAdminAnnouncementsPage(),
+        _ModuleId.opinionPoll => const SocietyAdminOpinionPollPage(),
       };
 
   String get _title => switch (_selectedIndex) {
@@ -526,15 +543,6 @@ class _DashboardTab extends StatelessWidget {
         ),
     ];
     final communityActions = <Widget>[
-      if (canAccessModule(_ModuleId.moveInOut))
-        _DashboardActionCard(
-          title: 'Move In/Out',
-          subtitle: 'Resident move requests',
-          icon: Icons.local_shipping_outlined,
-          tint: AppColors.amberTint,
-          iconColor: AppColors.iconAmber,
-          onTap: () => _open(_ModuleId.moveInOut),
-        ),
       if (canAccessModule(_ModuleId.construction))
         _DashboardActionCard(
           title: 'Construction',
@@ -623,62 +631,62 @@ class _DashboardTab extends StatelessWidget {
         if (showFinance) ...[
           const SizedBox(height: 20),
           Material(
-          color: AppColors.primary,
-          borderRadius: BorderRadius.circular(18),
-          child: InkWell(
-            key: const ValueKey('admin-dashboard-finance'),
-            onTap: onOpenFinance,
+            color: AppColors.primary,
             borderRadius: BorderRadius.circular(18),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  Container(
-                    height: 44,
-                    width: 44,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(13),
+            child: InkWell(
+              key: const ValueKey('admin-dashboard-finance'),
+              onTap: onOpenFinance,
+              borderRadius: BorderRadius.circular(18),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    Container(
+                      height: 44,
+                      width: 44,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(13),
+                      ),
+                      child: const Icon(
+                        Icons.account_balance_wallet_outlined,
+                        color: AppColors.accentLight,
+                        size: 22,
+                      ),
                     ),
-                    child: const Icon(
-                      Icons.account_balance_wallet_outlined,
-                      color: AppColors.accentLight,
-                      size: 22,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Finance centre',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Finance centre',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
-                        ),
-                        SizedBox(height: 3),
-                        Text(
-                          'Income, expenses, and accounts',
-                          style: TextStyle(
-                            color: Colors.white70,
-                            fontSize: 11,
+                          SizedBox(height: 3),
+                          Text(
+                            'Income, expenses, and accounts',
+                            style: TextStyle(
+                              color: Colors.white70,
+                              fontSize: 11,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  const Icon(
-                    Icons.arrow_forward_rounded,
-                    color: Colors.white,
-                    size: 20,
-                  ),
-                ],
+                    const Icon(
+                      Icons.arrow_forward_rounded,
+                      color: Colors.white,
+                      size: 20,
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
           ),
         ],
       ],
@@ -1654,7 +1662,6 @@ enum _ModuleId {
   accounts,
   gatekeeper,
   staffManager,
-  moveInOut,
   parking,
   managePets,
   amenityEvent,
@@ -1667,6 +1674,7 @@ enum _ModuleId {
   profile,
   adminReports,
   announcements,
+  opinionPoll,
 }
 
 class _SocietyAdminModule {

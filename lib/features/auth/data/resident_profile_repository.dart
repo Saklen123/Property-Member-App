@@ -19,6 +19,7 @@ class ResidentProfile {
     required this.blockName,
     required this.societyName,
     required this.unitCategory,
+    this.membershipType,
   });
 
   final String name;
@@ -28,6 +29,7 @@ class ResidentProfile {
   final String? blockName;
   final String? societyName;
   final String unitCategory;
+  final String? membershipType;
 
   String get unitSummary {
     final number = unitNumber?.trim() ?? '';
@@ -87,6 +89,9 @@ class ResidentProfile {
       unitCategory: activeUnit == null
           ? 'FLAT'
           : _requireString(activeUnit, 'unitCategory', 'assigned unit'),
+      membershipType: activeUnit == null
+          ? null
+          : _optionalString(activeUnit, 'residentType'),
     );
   }
 

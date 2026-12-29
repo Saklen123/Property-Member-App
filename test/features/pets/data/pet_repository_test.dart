@@ -18,7 +18,15 @@ void main() {
         expect(request.headers['Authorization'], 'Bearer resident-token');
         return http.Response(
           jsonEncode({
-            'unit': {'id': 'unit-1'},
+            'unit': {
+              'id': 'unit-1',
+              'number': '101',
+              'blockName': 'Block A',
+              'unitCategory': 'RESIDENTIAL',
+            },
+            'members': [
+              {'name': 'Ramesh Verma', 'type': 'TENANT'},
+            ],
             'pets': [_petJson()],
           }),
           200,
@@ -34,9 +42,66 @@ void main() {
       final result = await repository.loadMyPets();
 
       expect(result.unitId, 'unit-1');
+      expect(result.unitLabel, 'Block A · Unit 101');
+      expect(result.members.single.name, 'Ramesh Verma');
+      expect(result.members.single.type, 'TENANT');
       expect(result.pets.single.name, 'Milo');
       expect(result.pets.single.vaccinated, isTrue);
       expect(result.pets.single.photoPublicId, 'pet/photo/milo');
+    });
+
+    test('loads and accepts the current agreement for a specific unit',
+        () async {
+      final requests = <http.Request>[];
+      final client = MockClient((request) async {
+        requests.add(request);
+        if (request.method == 'GET') {
+          return http.Response(
+            jsonEncode({
+              'enablePetOption': true,
+              'hasPublishedAgreement': true,
+              'acceptedCurrentVersion': false,
+              'hasPreviouslyAcceptedOlderVersion': false,
+              'agreementVersionId': 'agreement-1',
+              'agreementVersion': '2.0',
+              'agreementTitle': 'Pet Ownership Agreement',
+              'agreementHtml': '<p>Keep pets safe.</p>',
+              'acceptedAt': null,
+            }),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({'acceptedAt': '2026-12-01T10:00:00.000Z'}),
+          201,
+        );
+      });
+      addTearDown(client.close);
+      final repository = PetRepository(
+        client: client,
+        sessionStore: _SessionStore(_session()),
+        baseUrl: Uri.parse('https://api.example.com/api'),
+      );
+
+      final status = await repository.loadPetAgreementStatus(unitId: 'unit-1');
+      final acceptedAt = await repository.acceptPetAgreement(
+        unitId: 'unit-1',
+        agreementVersion: status.agreementVersion!,
+        agreementVersionId: status.agreementVersionId!,
+      );
+
+      expect(requests.map((request) => request.method), ['GET', 'POST']);
+      expect(requests.first.url.path, '/api/pet-agreement/status');
+      expect(requests.first.url.queryParameters, {'unitId': 'unit-1'});
+      expect(requests.last.url.path, '/api/pet-agreement/accept');
+      expect(jsonDecode(requests.last.body), {
+        'acknowledged': true,
+        'agreementVersion': '2.0',
+        'agreementVersionId': 'agreement-1',
+        'unitId': 'unit-1',
+      });
+      expect(status.agreementHtml, '<p>Keep pets safe.</p>');
+      expect(acceptedAt, '2026-12-01T10:00:00.000Z');
     });
 
     test('creates a pet using the unit from resident details', () async {

@@ -12,9 +12,11 @@ import '../../../../core/state/selected_flat.dart';
 import '../../../../features/announcements/presentation/pages/resident_announcements_page.dart';
 import '../../../../features/community_rules/presentation/pages/resident_community_rules_page.dart';
 import '../../../../features/community_forms/presentation/pages/resident_community_forms_page.dart';
+import '../../../../features/opinion_poll/presentation/resident_opinion_poll_page.dart';
 import '../../../../features/file_manager/presentation/pages/resident_file_manager_page.dart';
 import '../../../../features/amenity_event/presentation/pages/resident_amenity_event_page.dart';
 import '../../../../features/helpdesk/presentation/pages/my_helpdesk_requests_page.dart';
+import '../../../../features/move_in_out/presentation/pages/resident_move_in_out_page.dart';
 import '../../../../features/parking/presentation/pages/resident_parking_page.dart';
 import '../../../../features/pets/presentation/pages/manage_pets_page.dart';
 import '../../../../features/staff_manager/presentation/pages/resident_staff_manager_page.dart';
@@ -119,6 +121,15 @@ class MoreTab extends StatelessWidget {
     );
   }
 
+  void _openOpinionPolls(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const ResidentOpinionPollPage(),
+      ),
+    );
+  }
+
   void _openFileManager(BuildContext context) {
     Navigator.push(
       context,
@@ -151,6 +162,15 @@ class MoreTab extends StatelessWidget {
       context,
       MaterialPageRoute(
         builder: (_) => const ResidentVisitorsPage(),
+      ),
+    );
+  }
+
+  void _openMoveInOut(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const ResidentMoveInOutPage(),
       ),
     );
   }
@@ -332,6 +352,11 @@ class MoreTab extends StatelessWidget {
                 onTap: () => _openVisitors(context),
               ),
               _MenuItem(
+                icon: Icons.local_shipping_outlined,
+                label: 'Move In/Out',
+                onTap: () => _openMoveInOut(context),
+              ),
+              _MenuItem(
                 icon: Icons.event_note_outlined,
                 label: 'Amenity & Event',
                 onTap: () => _openAmenityEvents(context),
@@ -340,6 +365,11 @@ class MoreTab extends StatelessWidget {
                 icon: Icons.campaign_outlined,
                 label: 'Announcements',
                 onTap: () => _openAnnouncements(context),
+              ),
+              _MenuItem(
+                icon: Icons.poll_outlined,
+                label: 'Opinion Polls',
+                onTap: () => _openOpinionPolls(context),
               ),
               _MenuItem(
                 icon: Icons.groups_outlined,

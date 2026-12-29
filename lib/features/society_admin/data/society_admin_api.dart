@@ -8,9 +8,10 @@ import '../../auth/data/auth_models.dart';
 import '../../auth/data/auth_session_store.dart';
 
 class SocietyAdminApiException implements Exception {
-  const SocietyAdminApiException(this.message);
+  const SocietyAdminApiException(this.message, {this.statusCode});
 
   final String message;
+  final int? statusCode;
 
   @override
   String toString() => message;
@@ -46,8 +47,13 @@ class SocietyAdminApi {
   Future<Object?> put(String path, Map<String, Object?> body) =>
       _send('PUT', path, body: body);
 
-  Future<http.Response> getFile(String path) async {
-    final response = await _sendAuthenticated('GET', path);
+  Future<Object?> delete(String path) => _send('DELETE', path);
+
+  Future<http.Response> getFile(
+    String path, {
+    String accept = 'application/json',
+  }) async {
+    final response = await _sendAuthenticated('GET', path, accept: accept);
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return response;
     }
@@ -60,6 +66,7 @@ class SocietyAdminApi {
     }
     throw SocietyAdminApiException(
       _errorMessage(decoded, response.statusCode),
+      statusCode: response.statusCode,
     );
   }
 
@@ -77,12 +84,14 @@ class SocietyAdminApi {
         response.statusCode >= 200 && response.statusCode < 300
             ? 'The server returned an invalid response.'
             : 'Request failed (${response.statusCode}).',
+        statusCode: response.statusCode,
       );
     }
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw SocietyAdminApiException(
         _errorMessage(decoded, response.statusCode),
+        statusCode: response.statusCode,
       );
     }
     return decoded;
@@ -92,13 +101,14 @@ class SocietyAdminApi {
     String method,
     String path, {
     Map<String, Object?>? body,
+    String accept = 'application/json',
   }) async {
     final session = await _readSocietyAdminSession();
     final request = http.Request(
       method,
       ApiConfig.endpoint(path, baseUrl: _baseUrl),
     )
-      ..headers['Accept'] = 'application/json'
+      ..headers['Accept'] = accept
       ..headers['Authorization'] = 'Bearer ${session.accessToken}';
     if (body != null) {
       request.headers['Content-Type'] = 'application/json';
@@ -131,9 +141,8 @@ class SocietyAdminApi {
           'Your session has expired. Please sign in again.',
         );
       }
-      final isAdminAccess =
-          session.profile.role == 'MODERATOR' &&
-              session.profile.hasAdminAccess == true;
+      final isAdminAccess = session.profile.role == 'MODERATOR' &&
+          session.profile.hasAdminAccess == true;
       if (session.profile.role != 'SOCIETY_ADMIN' && !isAdminAccess) {
         throw const SocietyAdminApiException(
           'These modules are only available to Society Admin or Admin App Access accounts.',

@@ -81,10 +81,17 @@ class ResidentPet {
 }
 
 class ResidentUnitPets {
-  const ResidentUnitPets({required this.unitId, required this.pets});
+  const ResidentUnitPets({
+    required this.unitId,
+    required this.unitLabel,
+    required this.pets,
+    this.members = const [],
+  });
 
   final String unitId;
+  final String unitLabel;
   final List<ResidentPet> pets;
+  final List<ResidentPetUnitMember> members;
 
   factory ResidentUnitPets.fromJson(Object? value) {
     final json = _requireObject(value, 'resident unit details');
@@ -95,6 +102,31 @@ class ResidentUnitPets {
         'Invalid "pets" in resident unit details; expected a list.',
       );
     }
+    final rawMembers = json['members'];
+    if (rawMembers != null && rawMembers is! List) {
+      throw const FormatException(
+        'Invalid "members" in resident unit details; expected a list.',
+      );
+    }
+    final category = _optionalString(unit, 'unitCategory', 'resident unit');
+    final number = _optionalString(unit, 'number', 'resident unit') ?? '';
+    final displayName =
+        _optionalString(unit, 'displayName', 'resident unit')?.trim();
+    final blockName =
+        _optionalString(unit, 'blockName', 'resident unit')?.trim();
+    final block = blockName
+        ?.replaceFirst(RegExp(r'^(block|wing)\s+', caseSensitive: false), '')
+        .trim();
+    final unitLabel = displayName?.isNotEmpty == true
+        ? displayName!
+        : switch (category?.toUpperCase()) {
+            'SHOP' => number.isEmpty ? 'Shop' : 'Shop · $number',
+            'OFFICE' => number.isEmpty ? 'Office' : 'Office · $number',
+            _ => [
+                if (block?.isNotEmpty == true) 'Block $block',
+                if (number.isNotEmpty) 'Unit $number',
+              ].join(' · '),
+          };
     final pets = <ResidentPet>[];
     for (var index = 0; index < rawPets.length; index++) {
       try {
@@ -105,16 +137,128 @@ class ResidentUnitPets {
         );
       }
     }
+    final members = <ResidentPetUnitMember>[];
+    for (var index = 0; index < (rawMembers?.length ?? 0); index++) {
+      try {
+        members.add(ResidentPetUnitMember.fromJson(rawMembers![index]));
+      } on FormatException catch (error) {
+        throw FormatException(
+          'Invalid member at item ${index + 1}: ${error.message}',
+        );
+      }
+    }
     return ResidentUnitPets(
       unitId: _requireString(unit, 'id', 'resident unit'),
+      unitLabel: unitLabel.isEmpty ? '—' : unitLabel,
       pets: pets,
+      members: members,
     );
   }
+}
+
+class ResidentPetUnitMember {
+  const ResidentPetUnitMember({required this.name, required this.type});
+
+  final String name;
+  final String type;
+
+  factory ResidentPetUnitMember.fromJson(Object? value) {
+    final json = _requireObject(value, 'resident unit member');
+    return ResidentPetUnitMember(
+      name: _requireString(json, 'name', 'resident unit member'),
+      type: _requireString(json, 'type', 'resident unit member'),
+    );
+  }
+}
+
+class ResidentPetAgreementStatus {
+  const ResidentPetAgreementStatus({
+    required this.enablePetOption,
+    required this.hasPublishedAgreement,
+    required this.acceptedCurrentVersion,
+    required this.hasPreviouslyAcceptedOlderVersion,
+    required this.unitId,
+    this.agreementVersionId,
+    this.agreementVersion,
+    this.agreementTitle,
+    this.agreementHtml,
+    this.updatedAt,
+    this.acceptedAt,
+  });
+
+  final bool enablePetOption;
+  final bool hasPublishedAgreement;
+  final bool acceptedCurrentVersion;
+  final bool hasPreviouslyAcceptedOlderVersion;
+  final String unitId;
+  final String? agreementVersionId;
+  final String? agreementVersion;
+  final String? agreementTitle;
+  final String? agreementHtml;
+  final String? updatedAt;
+  final String? acceptedAt;
+
+  factory ResidentPetAgreementStatus.fromJson(
+    Object? value, {
+    required String unitId,
+  }) {
+    final json = _requireObject(value, 'pet agreement status');
+    return ResidentPetAgreementStatus(
+      enablePetOption:
+          _requireBool(json, 'enablePetOption', 'pet agreement status'),
+      hasPublishedAgreement:
+          _requireBool(json, 'hasPublishedAgreement', 'pet agreement status'),
+      acceptedCurrentVersion:
+          _requireBool(json, 'acceptedCurrentVersion', 'pet agreement status'),
+      hasPreviouslyAcceptedOlderVersion: _requireBool(
+        json,
+        'hasPreviouslyAcceptedOlderVersion',
+        'pet agreement status',
+      ),
+      unitId: unitId,
+      agreementVersionId:
+          _optionalString(json, 'agreementVersionId', 'pet agreement status'),
+      agreementVersion:
+          _optionalString(json, 'agreementVersion', 'pet agreement status'),
+      agreementTitle:
+          _optionalString(json, 'agreementTitle', 'pet agreement status'),
+      agreementHtml:
+          _optionalString(json, 'agreementHtml', 'pet agreement status'),
+      updatedAt:
+          _optionalString(json, 'agreementUpdatedAt', 'pet agreement status'),
+      acceptedAt: _optionalString(json, 'acceptedAt', 'pet agreement status'),
+    );
+  }
+
+  ResidentPetAgreementStatus withAcceptance(String acceptedAt) =>
+      ResidentPetAgreementStatus(
+        enablePetOption: enablePetOption,
+        hasPublishedAgreement: hasPublishedAgreement,
+        acceptedCurrentVersion: true,
+        hasPreviouslyAcceptedOlderVersion: false,
+        unitId: unitId,
+        agreementVersionId: agreementVersionId,
+        agreementVersion: agreementVersion,
+        agreementTitle: agreementTitle,
+        agreementHtml: agreementHtml,
+        updatedAt: updatedAt,
+        acceptedAt: acceptedAt,
+      );
 }
 
 Map<String, dynamic> _requireObject(Object? value, String context) {
   if (value is Map<String, dynamic>) return value;
   throw FormatException('Expected an object for $context.');
+}
+
+bool _requireBool(
+  Map<String, dynamic> json,
+  String key,
+  String context,
+) {
+  final value = json[key];
+  if (value is bool) return value;
+  throw FormatException('Invalid "$key" in $context; expected a boolean.');
 }
 
 String _requireString(

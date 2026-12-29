@@ -239,6 +239,32 @@ void main() {
       client.close();
     });
 
+    test('loads the authenticated guard name from the current-user API',
+        () async {
+      late http.Request request;
+      final client = MockClient((incoming) async {
+        request = incoming;
+        return http.Response(jsonEncode({'name': 'Ravi Kumar'}), 200);
+      });
+      final repository = GuardRepository(
+        sessionStore: _MemoryAuthStore(_guardSession()),
+        shiftStore: _MemoryShiftStore(),
+        client: client,
+        baseUrl: Uri.parse('https://api.example.test/api'),
+      );
+
+      final name = await repository.loadCurrentGuardName();
+
+      expect(name, 'Ravi Kumar');
+      expect(request.method, 'GET');
+      expect(request.url.path, '/api/auth/me');
+      expect(request.headers['authorization'], 'Bearer access-token');
+      expect(request.headers.containsKey('x-guard-token'), isFalse);
+
+      repository.close();
+      client.close();
+    });
+
     test('allows admin guard access without a guard shift token', () async {
       late http.Request request;
       final client = MockClient((incoming) async {
