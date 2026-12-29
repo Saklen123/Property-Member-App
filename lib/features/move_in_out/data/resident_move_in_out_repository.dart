@@ -96,6 +96,28 @@ class ResidentMoveInOutRepository {
     }
   }
 
+  Future<ResidentMoveEligibility> loadEligibility({
+    String? excludeApplicationId,
+    required String applicationType,
+  }) async {
+    final query = <String, String>{
+      'applicationType': applicationType,
+      if (excludeApplicationId?.isNotEmpty == true)
+        'excludeApplicationId': excludeApplicationId!,
+    };
+    final response = await _request(
+      'GET',
+      _endpoint('me/move-in-out/unit-eligibility', query: query),
+    );
+    try {
+      return ResidentMoveEligibility.fromJson(response);
+    } on FormatException catch (error) {
+      throw ResidentMoveInOutException(
+        'Invalid Move In/Out eligibility response: ${error.message}',
+      );
+    }
+  }
+
   Future<ResidentMoveApplication> createApplication(
     ResidentMoveApplicationPayload payload,
   ) async {

@@ -691,6 +691,8 @@ class _ResidentMoveApplicationFormPageState
   bool _hasSpecialNeeds = false;
   String? _error;
   String? _checklistError;
+  ResidentMoveEligibility? _eligibility;
+  bool _loadingEligibility = false;
 
   bool get _isEditing => widget.application != null;
 
@@ -756,6 +758,7 @@ class _ResidentMoveApplicationFormPageState
     _checkedChecklistIds.addAll(
       application?.acknowledgedChecklist.map((item) => item.id) ?? const [],
     );
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkEligibility());
   }
 
   @override
@@ -788,6 +791,15 @@ class _ResidentMoveApplicationFormPageState
   }
 
   Future<void> _continueToChecklist() async {
+    final eligibility = await _loadEligibility();
+    if (!mounted) return;
+    if (!eligibility.eligible) {
+      setState(() {
+        _eligibility = eligibility;
+        _error = eligibility.displayMessage;
+      });
+      return;
+    }
     setState(() {
       _loadingChecklist = true;
       _error = null;
@@ -811,6 +823,47 @@ class _ResidentMoveApplicationFormPageState
         _loadingChecklist = false;
         _checklistError = error.message;
       });
+    }
+  }
+
+  Future<void> _checkEligibility() async {
+    try {
+      final eligibility = await _loadEligibility();
+      if (!mounted) return;
+      setState(() {
+        _eligibility = eligibility;
+      });
+    } on ResidentMoveInOutException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _eligibility = null;
+        _error = error.message;
+      });
+    }
+  }
+
+  Future<ResidentMoveEligibility> _loadEligibility() async {
+    setState(() {
+      _loadingEligibility = true;
+      _error = null;
+    });
+    try {
+      final eligibility = await _repository.loadEligibility(
+        excludeApplicationId: widget.application?.id,
+        applicationType: _applicationType,
+      );
+      if (mounted) {
+        setState(() {
+          _eligibility = eligibility;
+          _loadingEligibility = false;
+        });
+      }
+      return eligibility;
+    } catch (_) {
+      if (mounted) {
+        setState(() => _loadingEligibility = false);
+      }
+      rethrow;
     }
   }
 
@@ -1018,6 +1071,56 @@ class _ResidentMoveApplicationFormPageState
       subtitle: 'Choose the move request that you need to submit.',
       child: Column(
         children: [
+          if (_loadingEligibility)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 14),
+              child: Row(
+                children: [
+                  SizedBox(
+                    height: 18,
+                    width: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  SizedBox(width: 10),
+                  Text(
+                    'Checking unit eligibility…',
+                    style: TextStyle(color: AppColors.grey, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+          if (_eligibility != null && !_eligibility!.eligible)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.redTint,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFFECACA)),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.block_rounded,
+                    color: AppColors.error,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Text(
+                      _eligibility!.displayMessage,
+                      style: const TextStyle(
+                        color: AppColors.error,
+                        fontSize: 12,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           _formDropdown(
             label: 'Move request',
             value: _applicationType,
@@ -1030,7 +1133,10 @@ class _ResidentMoveApplicationFormPageState
               setState(() {
                 _applicationType = value;
                 _resetChecklist();
+                _eligibility = null;
+                _error = null;
               });
+              _checkEligibility();
             },
           ),
           const SizedBox(height: 14),
@@ -1349,7 +1455,11 @@ class _ResidentMoveApplicationFormPageState
               onPressed: _submitting
                   ? null
                   : switch (_step) {
-                      1 => _loadingChecklist ? null : _continueToChecklist,
+                      1 => _loadingEligibility ||
+                              _eligibility?.eligible == false ||
+                              _loadingChecklist
+                          ? null
+                          : _continueToChecklist,
                       2 => _checklistError != null
                           ? _continueToChecklist
                           : _continueToDetails,

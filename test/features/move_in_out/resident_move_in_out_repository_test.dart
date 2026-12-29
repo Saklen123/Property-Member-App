@@ -27,6 +27,15 @@ void main() {
           200,
         );
       }
+      if (request.url.path.endsWith('/unit-eligibility')) {
+        return http.Response(
+          jsonEncode({
+            'eligible': true,
+            'unitLabel': 'A-101',
+          }),
+          200,
+        );
+      }
       if (request.method == 'GET') {
         return http.Response(jsonEncode([_applicationJson()]), 200);
       }
@@ -57,6 +66,12 @@ void main() {
       requestType: 'IN',
     );
     expect(checklist.single.label, 'Upload identity proof');
+    final eligibility = await repository.loadEligibility(
+      excludeApplicationId: 'move-1',
+      applicationType: 'MOVE_IN',
+    );
+    expect(eligibility.eligible, isTrue);
+    expect(eligibility.unitLabel, 'A-101');
 
     final payload = ResidentMoveApplicationPayload(
       applicationType: 'MOVE_IN',
@@ -90,6 +105,7 @@ void main() {
       [
         'GET /api/me/move-in-out',
         'GET /api/me/move-in-out/checklist',
+        'GET /api/me/move-in-out/unit-eligibility',
         'POST /api/me/move-in-out',
         'PATCH /api/me/move-in-out/move-1',
       ],
@@ -99,6 +115,12 @@ void main() {
       'requestType': 'IN',
       'ownerTenant': 'OWNER',
       'fromDate': '2026-12-01',
+    });
+    final eligibilityRequest = requests.singleWhere(
+        (request) => request.url.path.endsWith('/unit-eligibility'));
+    expect(eligibilityRequest.url.queryParameters, {
+      'applicationType': 'MOVE_IN',
+      'excludeApplicationId': 'move-1',
     });
     expect(
       requests.every(

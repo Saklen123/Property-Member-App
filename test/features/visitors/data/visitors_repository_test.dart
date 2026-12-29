@@ -90,6 +90,26 @@ void main() {
       await repository.rejectVisitorRequest('log-1');
     });
 
+    test('uses notification action unit and society context', () async {
+      final client = MockClient((request) async {
+        expect(request.method, 'POST');
+        expect(request.url.path, '/api/me/visitors/log-1/approve');
+        expect(jsonDecode(request.body), {
+          'unitId': 'unit-from-notification',
+          'societyId': 'society-from-notification',
+        });
+        return http.Response('', 204);
+      });
+      addTearDown(client.close);
+      final repository = _repository(client);
+
+      await repository.approveVisitorRequest(
+        'log-1',
+        unitId: 'unit-from-notification',
+        societyId: 'society-from-notification',
+      );
+    });
+
     test('respects explicit approval status on checked-in logs', () {
       final pending = ResidentVisitorLog.fromJson(
         _visitorLogJson(status: 'CHECKED_IN', approvalStatus: 'PENDING'),

@@ -60,18 +60,21 @@ const _visitorApprovalNotificationDetails = NotificationDetails(
     'jinanam_notifications',
     'JiNANAM notifications',
     channelDescription: 'Updates and alerts for your JiNANAM account',
+    icon: 'ic_notification',
+    color: Color(0xFF0A1E45),
     importance: Importance.high,
     priority: Priority.high,
+    category: AndroidNotificationCategory.message,
     actions: [
       AndroidNotificationAction(
         _visitorApproveAction,
-        'Approve',
+        'Accept',
         showsUserInterface: false,
         cancelNotification: true,
       ),
       AndroidNotificationAction(
         _visitorDeclineAction,
-        'Reject',
+        'Decline',
         showsUserInterface: false,
         cancelNotification: true,
       ),
@@ -87,6 +90,8 @@ const _regularNotificationDetails = NotificationDetails(
     'jinanam_notifications',
     'JiNANAM notifications',
     channelDescription: 'Updates and alerts for your JiNANAM account',
+    icon: 'ic_notification',
+    color: Color(0xFF0A1E45),
     importance: Importance.high,
     priority: Priority.high,
   ),
@@ -97,11 +102,18 @@ bool _requiresVisitorAction(Map<String, dynamic> data) {
   final requiresAction = data['requiresAction']?.toString().toLowerCase();
   final visitorStatus =
       (data['visitorStatus'] ?? data['status'])?.toString().toUpperCase();
-  final visitorId = data['visitorId']?.toString();
-  return requiresAction == 'true' &&
-      visitorStatus == 'PENDING_APPROVAL' &&
+  final visitorId = (data['visitorId'] ?? data['logId'])?.toString();
+  final templateKey =
+      (data['templateKey'] ?? data['template'])?.toString().toUpperCase();
+  final explicitlyRequiresAction = requiresAction == 'true' &&
+      (visitorStatus == null ||
+          visitorStatus == 'PENDING_APPROVAL' ||
+          visitorStatus == 'PENDING');
+  final visitorTemplateRequiresAction =
+      templateKey == 'VISITOR_APPROVAL_REQUEST';
+  return (explicitlyRequiresAction || visitorTemplateRequiresAction) &&
       visitorId != null &&
-      visitorId.isNotEmpty;
+      visitorId.trim().isNotEmpty;
 }
 
 String? _routeFromPayload(String? payload) {
@@ -133,11 +145,17 @@ String? _titleFromPayload(String? payload) {
 String _payloadForMessage(RemoteMessage message) => jsonEncode({
       'route': message.data['route'] ?? message.data['linkUrl'],
       'title': message.notification?.title ?? message.data['title']?.toString(),
-      'type': message.data['templateKey']?.toString(),
+      'type': message.data['templateKey']?.toString() ??
+          message.data['template']?.toString(),
       'visitorStatus':
           (message.data['visitorStatus'] ?? message.data['status'])?.toString(),
-      if (_requiresVisitorAction(message.data))
-        'visitorId': message.data['visitorId']?.toString(),
+      'requiresAction': _requiresVisitorAction(message.data).toString(),
+      'visitorId':
+          (message.data['visitorId'] ?? message.data['logId'])?.toString(),
+      if (message.data['unitId'] != null)
+        'unitId': message.data['unitId']?.toString(),
+      if (message.data['societyId'] != null)
+        'societyId': message.data['societyId']?.toString(),
       if (message.data['visitorName'] != null)
         'visitorName': message.data['visitorName']?.toString(),
     });
@@ -162,16 +180,26 @@ int _notificationIdFor(String value) {
 
 Future<(bool, String)?> _submitVisitorAction(
   String visitorId,
-  String actionId,
-) async {
+  String actionId, {
+  String? unitId,
+  String? societyId,
+}) async {
   final repository = VisitorsRepository();
   try {
     if (actionId == _visitorApproveAction) {
-      await repository.approveVisitorRequest(visitorId);
+      await repository.approveVisitorRequest(
+        visitorId,
+        unitId: unitId,
+        societyId: societyId,
+      );
       return (true, 'Visitor request accepted.');
     }
     if (actionId == _visitorDeclineAction) {
-      await repository.rejectVisitorRequest(visitorId);
+      await repository.rejectVisitorRequest(
+        visitorId,
+        unitId: unitId,
+        societyId: societyId,
+      );
       return (true, 'Visitor request declined.');
     }
     return null;
@@ -204,7 +232,9 @@ Future<void> _handleVisitorAction(
     return;
   }
   final decoded = _decodeActionPayload(payload);
-  final visitorId = decoded?['visitorId']?.toString();
+  final visitorId = (decoded?['visitorId'] ?? decoded?['logId'])?.toString();
+  final unitId = decoded?['unitId']?.toString();
+  final societyId = decoded?['societyId']?.toString();
   if (visitorId == null || visitorId.isEmpty) {
     await _showVisitorActionFeedback(
       plugin,
@@ -214,7 +244,12 @@ Future<void> _handleVisitorAction(
     return;
   }
 
-  final result = await _submitVisitorAction(visitorId, actionId!);
+  final result = await _submitVisitorAction(
+    visitorId,
+    actionId!,
+    unitId: unitId,
+    societyId: societyId,
+  );
   if (result != null) {
     if (result.$1) {
       await plugin.cancel(id: _notificationIdFor(visitorId));
@@ -270,6 +305,13 @@ Future<void> visitorNotificationActionBackgroundHandler(
     onDidReceiveBackgroundNotificationResponse:
         visitorNotificationActionBackgroundHandler,
   );
+  await plugin
+      .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>()
+      ?.createNotificationChannel(_notificationChannel);
+  if (Firebase.apps.isEmpty) {
+    await Firebase.initializeApp();
+  }
   await _handleVisitorAction(
     plugin,
     actionId: response.actionId,

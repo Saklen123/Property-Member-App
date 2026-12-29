@@ -154,22 +154,49 @@ class VisitorsRepository {
     return normalized == null || normalized.isEmpty ? 'NA' : normalized;
   }
 
-  Future<void> approveVisitorRequest(String logId) =>
-      _respondToVisitorRequest(logId, 'approve');
+  Future<void> approveVisitorRequest(
+    String logId, {
+    String? unitId,
+    String? societyId,
+  }) =>
+      _respondToVisitorRequest(
+        logId,
+        'approve',
+        unitId: unitId,
+        societyId: societyId,
+      );
 
-  Future<void> rejectVisitorRequest(String logId) =>
-      _respondToVisitorRequest(logId, 'reject');
+  Future<void> rejectVisitorRequest(
+    String logId, {
+    String? unitId,
+    String? societyId,
+  }) =>
+      _respondToVisitorRequest(
+        logId,
+        'reject',
+        unitId: unitId,
+        societyId: societyId,
+      );
 
-  Future<void> _respondToVisitorRequest(String logId, String action) async {
+  Future<void> _respondToVisitorRequest(
+    String logId,
+    String action, {
+    String? unitId,
+    String? societyId,
+  }) async {
     final session = await _readResidentSession();
     await _request(
       session,
       'POST',
       'me/visitors/${Uri.encodeComponent(logId)}/$action',
       body: {
-        if (session.profile.unitId?.isNotEmpty == true)
+        if (unitId?.trim().isNotEmpty == true)
+          'unitId': unitId!.trim()
+        else if (session.profile.unitId?.isNotEmpty == true)
           'unitId': session.profile.unitId,
-        if (session.profile.societyId?.isNotEmpty == true)
+        if (societyId?.trim().isNotEmpty == true)
+          'societyId': societyId!.trim()
+        else if (session.profile.societyId?.isNotEmpty == true)
           'societyId': session.profile.societyId,
       },
     );

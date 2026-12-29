@@ -16,6 +16,45 @@ class ResidentMoveChecklistItem {
   }
 }
 
+class ResidentMoveEligibility {
+  const ResidentMoveEligibility({
+    required this.eligible,
+    required this.code,
+    required this.message,
+    required this.unitLabel,
+    required this.blockingReason,
+    required this.occupantRole,
+    required this.occupantName,
+  });
+
+  final bool eligible;
+  final String? code;
+  final String? message;
+  final String? unitLabel;
+  final String? blockingReason;
+  final String? occupantRole;
+  final String? occupantName;
+
+  factory ResidentMoveEligibility.fromJson(Object? value) {
+    final json = _object(value, 'move eligibility');
+    return ResidentMoveEligibility(
+      eligible: _boolean(json['eligible'], 'eligible'),
+      code: _optionalString(json['code'], 'code'),
+      message: _optionalString(json['message'], 'message'),
+      unitLabel: _optionalString(json['unitLabel'], 'unitLabel'),
+      blockingReason: _optionalString(json['blockingReason'], 'blockingReason'),
+      occupantRole: _optionalString(json['occupantRole'], 'occupantRole'),
+      occupantName: _optionalString(json['occupantName'], 'occupantName'),
+    );
+  }
+
+  String get displayMessage => message?.trim().isNotEmpty == true
+      ? message!.trim()
+      : code == 'MOVE_OUT_ALREADY_IN_PROGRESS' || code == 'MOVE_OUT_PENDING'
+          ? 'A Move-Out request is already in progress for your unit.'
+          : 'This unit is not eligible for a new Move-In request.';
+}
+
 class ResidentMoveApprovalStep {
   const ResidentMoveApprovalStep({
     required this.label,
